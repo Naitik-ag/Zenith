@@ -17,6 +17,11 @@ final class PulseController {
     private lazy var battery = BatteryProvider(sink: coordinator)
     private lazy var privacy = PrivacyIndicatorProvider(sink: coordinator)
     private lazy var bluetooth = BluetoothDeviceProvider(sink: coordinator)
+    private lazy var calendar: CalendarProvider = {
+        let c = CalendarProvider(sink: coordinator)
+        c.onState = { [weak self] state in self?.coordinator.setCalendar(state) }
+        return c
+    }()
     private var applied: [String: Bool] = [:]
     private lazy var waveform = AudioWaveform { levels in
         if !WaveformBus.isLive { Logger(subsystem: "dev.debz.zenith", category: "waveform").info("Live waveform started") }
@@ -174,6 +179,10 @@ final class PulseController {
             _ = prefs.cleanMediaTitles
             _ = prefs.hideMediaWhileSourceActive
             _ = prefs.liveWaveform
+            _ = prefs.calendarEnabled
+            _ = prefs.calendarLeadMinutes
+            _ = prefs.calendarSound
+            _ = prefs.hiddenCalendars
             _ = prefs.batteryEnabled
             _ = prefs.privacyIndicatorEnabled
             _ = prefs.bluetoothDevicesEnabled
@@ -202,6 +211,11 @@ final class PulseController {
         toggle("battery", prefs.batteryEnabled, on: battery.start, off: battery.stop)
         toggle("privacy", prefs.privacyIndicatorEnabled, on: privacy.start, off: privacy.stop)
         toggle("bluetooth", prefs.bluetoothDevicesEnabled, on: bluetooth.start, off: bluetooth.stop)
+        calendar.leadMinutes = prefs.calendarLeadMinutes
+        calendar.playsSoundOnStart = prefs.calendarSound
+        calendar.excludedCalendars = prefs.hiddenCalendars
+        // Turning Calendar on in Settings asks for access; launch never does.
+        toggle("calendar", prefs.calendarEnabled, on: { [calendar] in calendar.start(requestAccess: !launch) }, off: calendar.stop)
     }
 
     private func toggle(_ key: String, _ value: Bool, on: () -> Void, off: () -> Void) {
@@ -211,7 +225,19 @@ final class PulseController {
         if value { on() } else if wasOn { off() }
     }
 
+    /// For Settings: the user's calendars, and whether access was refused.
+    func calendarChoices() -> [CalendarChoice] {
+        calendar.calendars().map { c in
+            let rgb = c.color.usingColorSpace(.sRGB) ?? .systemRed
+            return CalendarChoice(id: c.id, title: c.title,
+                                  color: ActivityTint(red: Double(rgb.redComponent), green: Double(rgb.greenComponent), blue: Double(rgb.blueComponent)))
+        }
+    }
+
+    var calendarDenied: Bool { CalendarProvider.isDenied }
+
     func stopAll() {
+        calendar.stop()
         waveform.stop()
         hud.setEnabled(false, prompt: false)
         nowPlaying.stop()

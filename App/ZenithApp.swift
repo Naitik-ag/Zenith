@@ -54,6 +54,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                                     level: LevelState(kind: .volume, value: value)))
             }
         }
+        // `-ZenithPreviewCalendar YES`: sample events (no Calendar access needed) for screenshots.
+        if defaults.bool(forKey: "ZenithPreviewCalendar") {
+            let now = Date()
+            let cal = Calendar.current
+            func at(_ dayOffset: Int, _ minutes: Double) -> Date {
+                cal.date(byAdding: .day, value: dayOffset, to: now)!.addingTimeInterval(minutes * 60)
+            }
+            let blue = ActivityTint(red: 0.25, green: 0.62, blue: 1.0), green = ActivityTint(red: 0.2, green: 0.84, blue: 0.29)
+            let review = CalendarEvent(id: "a", title: "Design review", start: at(0, 8), end: at(0, 38), color: blue,
+                                       location: "Room 4", meetingURL: URL(string: "https://meet.google.com/abc-defg-hij"))
+            let events = [review,
+                          CalendarEvent(id: "b", title: "Gym", start: at(0, 180), end: at(0, 240), color: green),
+                          CalendarEvent(id: "c", title: "1:1 with Anna", start: at(2, 60), end: at(2, 90), color: blue),
+                          CalendarEvent(id: "d", title: "Dentist", start: at(-3, 0), end: at(-3, 30), color: green)]
+            coordinator.setCalendar(.events(CalendarSnapshot.group(events + (defaults.bool(forKey: "ZenithPreviewCalendarBusy")
+                ? [CalendarEvent(id: "e", title: "Standup", start: at(0, 30), end: at(0, 45), color: green),
+                   CalendarEvent(id: "f", title: "Lunch with the team", start: at(0, 120), end: at(0, 180), color: blue)] : []), month: now)))
+            if defaults.bool(forKey: "ZenithPreviewCalendarActivity") {
+                coordinator.upsert(Activity(id: "calendar.next", priority: .timerEnding, title: review.title,
+                                            subtitle: "\(review.start.formatted(date: .omitted, time: .shortened)) · Room 4",
+                                            symbol: "video.fill", trailingText: "8m", tint: blue, calendarEvent: review))
+            }
+        }
         if defaults.bool(forKey: "ZenithPreviewLift") {
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(3))
@@ -194,7 +217,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let status = PulseStatus(
                 hudActive: { !pulse.hudNeedsAccessibility },
                 requestAccessibility: { pulse.requestAccessibility() },
-                waveformDenied: { pulse.waveformDenied }
+                waveformDenied: { pulse.waveformDenied },
+                calendars: { pulse.calendarChoices() },
+                calendarDenied: { pulse.calendarDenied }
             )
             let controller = NSHostingController(rootView: SettingsView(prefs: coordinator.preferences, version: version, pulse: status))
             controller.sizingOptions = [.preferredContentSize]

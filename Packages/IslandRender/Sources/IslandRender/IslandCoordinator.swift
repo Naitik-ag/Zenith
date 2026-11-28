@@ -100,6 +100,13 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
 
     static let levelDuration: Duration = .milliseconds(1500)
 
+    /// The month's events for the idle panel, on every island.
+    public private(set) var calendar: CalendarPanelState = .off
+    public func setCalendar(_ state: CalendarPanelState) {
+        calendar = state
+        for i in islands.values { i.content.model.calendar = state }
+    }
+
     /// HUDs are visible unless Zenith is paused, hidden for a while, or hidden by a full-screen app.
     public var canShowHUD: Bool {
         guard !preferences.isPaused, hiddenUntil == nil, !islands.isEmpty else { return false }
@@ -316,6 +323,7 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
                 island.showsOutline = outline
                 island.setAllowsCapture(allowsCapture)
                 island.activitiesChanged(arbiterResult, showBubbles: preferences.showSideBubbles)
+                island.content.model.calendar = calendar
                 if preferences.isPaused { island.setPaused(true) }
                 islands[id] = island
                 island.show()

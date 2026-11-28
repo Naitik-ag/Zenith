@@ -31,10 +31,13 @@ public struct Activity: Identifiable, Sendable, Equatable {
     public var media: MediaState?
     /// Present for level HUDs (volume, brightness, keyboard backlight): drawn as a bar with a value.
     public var level: LevelState?
+    /// Present for calendar activities (the panel shows time, place and a Join button).
+    public var calendarEvent: CalendarEvent?
 
     public init(id: String, priority: ActivityPriority, title: String, subtitle: String? = nil, symbol: String,
                 trailingText: String? = nil, trailingSymbol: String? = nil, progress: Double? = nil, updatedAt: Date = .now,
-                tint: ActivityTint? = nil, artwork: ActivityImage? = nil, media: MediaState? = nil, level: LevelState? = nil) {
+                tint: ActivityTint? = nil, artwork: ActivityImage? = nil, media: MediaState? = nil, level: LevelState? = nil,
+                calendarEvent: CalendarEvent? = nil) {
         self.id = id
         self.priority = priority
         self.title = title
@@ -48,6 +51,7 @@ public struct Activity: Identifiable, Sendable, Equatable {
         self.artwork = artwork
         self.media = media
         self.level = level
+        self.calendarEvent = calendarEvent
     }
 }
 

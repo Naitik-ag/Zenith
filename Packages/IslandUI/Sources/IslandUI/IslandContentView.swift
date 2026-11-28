@@ -1,3 +1,4 @@
+import AppKit
 import IslandCore
 import Observation
 import SwiftUI
@@ -17,9 +18,12 @@ public final class IslandContentModel {
     public var activities: ArbiterResult = .empty
     /// A volume/brightness change while the panel is open (shown in the camera row, no morph).
     public var inlineLevel: Activity?
+    /// The idle panel's calendar side: off, access denied, or the month's events.
+    public var calendar: CalendarPanelState = .off
     @ObservationIgnored public var onOpenSettings: () -> Void = {}
     @ObservationIgnored public var onFocus: (String) -> Void = { _ in }
     @ObservationIgnored public var onMedia: (MediaAction) -> Void = { _ in }
+    @ObservationIgnored public var onOpenURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
 
     public init() {}
 }
@@ -173,6 +177,8 @@ struct ExpandedPanelView: View {
                     if primary.media != nil {
                         // One thing at a time, like Alcove; other activities are a swipe away.
                         MediaCard(activity: primary, onAction: model.onMedia)
+                    } else if let event = primary.calendarEvent {
+                        EventCard(activity: primary, event: event, onOpenURL: model.onOpenURL)
                     } else {
                         PrimaryCard(activity: primary)
                     }
@@ -186,7 +192,7 @@ struct ExpandedPanelView: View {
                             .frame(width: PanelMetrics.othersWidth)
                     }
                 } else {
-                    CalendarHome()
+                    CalendarHome(state: model.calendar, onOpenURL: model.onOpenURL)
                 }
             }
             .padding(.horizontal, PanelMetrics.inset)

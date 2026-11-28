@@ -21,6 +21,10 @@ public enum IslandTokens {
         /// The live value on the primary card (countdowns, percentages): SF Pro Rounded, tabular.
         public static let hero = SwiftUI.Font.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit()
         public static let peek = SwiftUI.Font.system(size: 15, weight: .semibold)
+        /// The idle panel's large date (light, tight tracking per §5.4).
+        public static let dayNumber = SwiftUI.Font.system(size: 46, weight: .light)
+        /// Month grid day numbers.
+        public static let grid = SwiftUI.Font.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit()
         /// Titles in peeks and the minimal panel (the 17pt title is too loud at panel heights ≤ 140pt).
         public static let peekTitle = SwiftUI.Font.system(size: 14, weight: .semibold)
         public static let title = SwiftUI.Font.system(size: 17, weight: .semibold)

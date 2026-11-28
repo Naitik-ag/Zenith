@@ -28,6 +28,14 @@ public final class ZenithPreferences {
     public var trackChangePeeks: Bool { didSet { save(trackChangePeeks, "trackChangePeeks") } }
     /// Hide "(Remastered 2011)", "- Radio Edit" etc. in titles.
     public var cleanMediaTitles: Bool { didSet { save(cleanMediaTitles, "cleanMediaTitles") } }
+    // Calendar (Alcove's calendar activity). Off until turned on: it asks for Calendar access.
+    public var calendarEnabled: Bool { didSet { save(calendarEnabled, "calendarEnabled") } }
+    /// Minutes before an event that its countdown appears.
+    public var calendarLeadMinutes: Int { didSet { save(calendarLeadMinutes, "calendarLeadMinutes") } }
+    public var calendarSound: Bool { didSet { save(calendarSound, "calendarSound") } }
+    /// Calendar identifiers to leave out (empty = show all).
+    public var hiddenCalendars: Set<String> { didSet { defaults.set(Array(hiddenCalendars), forKey: "hiddenCalendars") } }
+
     // HUD styles (Alcove's HUD options): one per kind, or one shared when linked.
     public var linkHUDStyles: Bool { didSet { save(linkHUDStyles, "linkHUDStyles") } }
     public var hudStyles: [LevelState.Kind: HUDStyle] {
@@ -76,6 +84,10 @@ public final class ZenithPreferences {
         cleanMediaTitles = Self.bool(defaults, "cleanMediaTitles", true)
         liveWaveform = Self.bool(defaults, "liveWaveform", false)
         linkHUDStyles = Self.bool(defaults, "linkHUDStyles", true)
+        calendarEnabled = Self.bool(defaults, "calendarEnabled", false)
+        calendarLeadMinutes = defaults.object(forKey: "calendarLeadMinutes") as? Int ?? 10
+        calendarSound = Self.bool(defaults, "calendarSound", false)
+        hiddenCalendars = Set(defaults.stringArray(forKey: "hiddenCalendars") ?? [])
         if let d = defaults.data(forKey: "hudStyles"), let raw = try? JSONDecoder().decode([String: HUDStyle].self, from: d) {
             hudStyles = Dictionary(uniqueKeysWithValues: raw.compactMap { k, v in LevelState.Kind(rawValue: k).map { ($0, v) } })
         } else {

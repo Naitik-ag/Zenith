@@ -139,7 +139,7 @@ Henrik Ruscon, notarized) and its public changelog. ✅ = Zenith has it, ◐ = p
 | Battery | Charging, low battery threshold + warning, low power mode, sounds | ✅ events · ○ threshold setting, sounds |
 | Devices | AirPods/headphones connect with battery, 3D device animations | ✅ peek + battery (opt-in) · ○ device art |
 | Focus | Focus mode activity (DND, Sleep, Work, Personal, Driving, Fitness, Gaming, Mindfulness, Reading) | ○ → M4 (needs a reliable no-FDA method, §3.2) |
-| Calendar | Calendar live activity, month view, event indicators, calendar colours, all-day, sound, time-to-leave (location: walking/driving/transit) | ○ → M4 (Today) |
+| Calendar | Calendar live activity, month view, event indicators, calendar colours, all-day, sound, time-to-leave (location: walking/driving/transit) | ✅ countdown activity, start peek with Join, month view with event dots and day hover, calendar colours, all-day, sound, calendar choice ([ADR 0008](docs/decisions/0008-calendar.md)) · ○ time-to-leave (needs location) |
 | Weather | Conditions, precipitation, show on empty day (location) | ○ → M4 (opt-in network) |
 | Notifications | Allowed notifications, duration, sound, reduce interruptions | ○ research (§3.7: no public API) |
 | Shelf | File tray | ○ → M3 |

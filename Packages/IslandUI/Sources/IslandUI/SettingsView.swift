@@ -7,12 +7,31 @@ public struct PulseStatus {
     public var hudActive: @MainActor () -> Bool
     public var requestAccessibility: @MainActor () -> Void
     public var waveformDenied: @MainActor () -> Bool
+    /// Calendars to choose from (empty until access is granted).
+    public var calendars: @MainActor () -> [CalendarChoice]
+    public var calendarDenied: @MainActor () -> Bool
 
     public init(hudActive: @escaping @MainActor () -> Bool, requestAccessibility: @escaping @MainActor () -> Void,
-                waveformDenied: @escaping @MainActor () -> Bool = { false }) {
+                waveformDenied: @escaping @MainActor () -> Bool = { false },
+                calendars: @escaping @MainActor () -> [CalendarChoice] = { [] },
+                calendarDenied: @escaping @MainActor () -> Bool = { false }) {
         self.hudActive = hudActive
         self.requestAccessibility = requestAccessibility
         self.waveformDenied = waveformDenied
+        self.calendars = calendars
+        self.calendarDenied = calendarDenied
+    }
+}
+
+public struct CalendarChoice: Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    public let color: ActivityTint
+
+    public init(id: String, title: String, color: ActivityTint) {
+        self.id = id
+        self.title = title
+        self.color = color
     }
 }
 
@@ -125,6 +144,8 @@ struct LiveActivitiesSettings: View {
     let status: PulseStatus?
     @State private var hudActive = true
     @State private var waveformDenied = false
+    @State private var calendars: [CalendarChoice] = []
+    @State private var calendarDenied = false
 
     var body: some View {
         Form {
@@ -169,6 +190,52 @@ struct LiveActivitiesSettings: View {
                 .disabled(!prefs.nowPlayingEnabled)
             }
 
+            Section("Calendar") {
+                Toggle(isOn: $prefs.calendarEnabled) {
+                    Text("Upcoming events")
+                    Text("Counts down in the island before each event and shows your day when the island opens. Join video calls in one click.")
+                }
+                if prefs.calendarEnabled, calendarDenied {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .accessibilityHidden(true)
+                        Text("Zenith doesn't have access to your calendars. macOS asks the first time you turn this on; after that, allow it in Privacy & Security.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 8)
+                        Button("Open Privacy & Security…") {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                    }
+                }
+                Picker("Start countdown", selection: $prefs.calendarLeadMinutes) {
+                    Text("5 minutes before").tag(5)
+                    Text("10 minutes before").tag(10)
+                    Text("15 minutes before").tag(15)
+                    Text("30 minutes before").tag(30)
+                }
+                .disabled(!prefs.calendarEnabled)
+                Toggle("Play a sound when an event starts", isOn: $prefs.calendarSound)
+                    .disabled(!prefs.calendarEnabled)
+                if prefs.calendarEnabled, !calendars.isEmpty {
+                    DisclosureGroup("Calendars (\(calendars.count - prefs.hiddenCalendars.intersection(calendars.map(\.id)).count) of \(calendars.count))") {
+                        ForEach(calendars) { c in
+                            Toggle(isOn: Binding(get: { !prefs.hiddenCalendars.contains(c.id) },
+                                                 set: { on in if on { prefs.hiddenCalendars.remove(c.id) } else { prefs.hiddenCalendars.insert(c.id) } })) {
+                                HStack(spacing: 6) {
+                                    Circle().fill(Color(c.color)).frame(width: 9, height: 9).accessibilityHidden(true)
+                                    Text(c.title)
+                                }
+                            }
+                            .toggleStyle(.checkbox)
+                        }
+                    }
+                }
+            }
+
             Section("System") {
                 Toggle(isOn: $prefs.batteryEnabled) {
                     Text("Battery and charging")
@@ -188,6 +255,16 @@ struct LiveActivitiesSettings: View {
         .scrollDisabled(true)
         .onAppear(perform: refresh)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+        .onChange(of: prefs.calendarEnabled) {
+            // Access is asked for asynchronously; pick up the calendar list once it's granted.
+            Task { @MainActor in
+                for _ in 0..<20 {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    refresh()
+                    if !calendars.isEmpty || calendarDenied { break }
+                }
+            }
+        }
         .onChange(of: prefs.liveWaveform) {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(600))
@@ -205,6 +282,8 @@ struct LiveActivitiesSettings: View {
     private func refresh() {
         hudActive = status?.hudActive() ?? true
         waveformDenied = status?.waveformDenied() ?? false
+        calendars = status?.calendars() ?? []
+        calendarDenied = status?.calendarDenied() ?? false
     }
 }
 
