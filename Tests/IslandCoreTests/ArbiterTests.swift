@@ -96,7 +96,7 @@ struct SpringSolverTests {
     }
 
     @Test func criticallyDampedNeverOvershoots() {
-        let s = SpringSolver(token: MotionTokens.islandCollapse, initialVelocity: 0)
+        let s = SpringSolver(token: SpringToken(response: 0.34, dampingRatio: 1.0), initialVelocity: 0)
         for t in stride(from: 0.0, to: 1.0, by: 0.01) { #expect(s.progress(at: t) <= 1.0000001) }
     }
 

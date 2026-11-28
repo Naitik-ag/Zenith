@@ -215,6 +215,39 @@ public final class IslandSurfaceView: NSView {
         CATransaction.commit()
     }
 
+    // MARK: - Hover lift
+
+    public private(set) var isLifted = false
+
+    /// The pointer arrived: swell the whole island (shape, ears, bubbles) about the top centre, at
+    /// once and springy, so the island answers before hover intent decides to open it. Released
+    /// with a calmer spring. A `sublayerTransform` animation: composited by the render server.
+    public func setLift(_ on: Bool, reduceMotion: Bool) {
+        guard on != isLifted else { return }
+        isLifted = on
+        let s = on ? MotionTokens.hoverLiftScale : 1
+        // Scale about (centerX, top). Sublayer coordinates are y-down (top = 0); the transform is
+        // applied about the layer's centre, so shift the pivot there and back.
+        let h = root.bounds.height
+        let dx = centerX - root.bounds.width / 2
+        var m = CATransform3DMakeTranslation(dx, -h / 2, 0)
+        m = CATransform3DScale(m, s, s, 1)
+        m = CATransform3DTranslate(m, -dx, h / 2, 0)
+        let target = on ? m : CATransform3DIdentity
+        let from = root.presentation()?.sublayerTransform ?? root.sublayerTransform
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        root.sublayerTransform = target
+        if !reduceMotion {
+            let a = springAnimation("sublayerTransform", from: NSValue(caTransform3D: from), to: NSValue(caTransform3D: target),
+                                    token: on ? MotionTokens.hoverLift : MotionTokens.hoverRest, velocity: 0, begin: CACurrentMediaTime())
+            root.add(a, forKey: "lift")
+        } else {
+            root.removeAnimation(forKey: "lift")
+        }
+        CATransaction.commit()
+    }
+
     private func springAnimation(_ key: String, from: Any, to: Any, token: SpringToken, velocity: Double, begin: CFTimeInterval) -> CASpringAnimation {
         let a = CASpringAnimation(keyPath: key)
         a.mass = token.mass

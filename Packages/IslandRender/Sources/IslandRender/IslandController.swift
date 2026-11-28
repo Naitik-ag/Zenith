@@ -247,6 +247,10 @@ public final class ScreenIsland {
 
         let result = delegate?.arbiterResult ?? .empty
         if t.to == .expanded { updatePanelSize(for: result, animated: false) }
+        // The morph takes over from the lift: release it alongside (opening) or after (settling at rest).
+        if t.to == .expanded || t.to == .peek || !isOverSensors(Pointer.location) {
+            surface.setLift(false, reduceMotion: reduce)
+        }
         surface.morph(to: t.to, token: t.spring, velocity: velocity, reduceMotion: reduce)
         let compactShown = t.to == .compact && !layout.notch.hidesAtRest
         surface.setCompactContent(result.primary, visible: compactShown)
@@ -308,11 +312,22 @@ public final class ScreenIsland {
         moves.removeAll()
         recordMove(e)
         guard machine.state != .expanded else { return }
+        if machine.isAtRest, !machine.isPaused {
+            surface.setLift(true, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        }
         scheduleHoverCheck(after: Self.hoverDwell)
     }
 
     private func pointerExitedSensor() {
         if machine.state != .expanded && machine.state != .peek { hoverTask?.cancel() }
+        // Leaving the notch sensor for the ears sensor (or back) isn't leaving the island.
+        if !isOverSensors(Pointer.location) {
+            surface.setLift(false, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        }
+    }
+
+    private func isOverSensors(_ p: CGPoint) -> Bool {
+        sensor.frame.contains(p) || (ears.isVisible && ears.frame.contains(p))
     }
 
     /// Hover intent: dwell **and** slow down. A fast pointer reschedules instead of opening.
@@ -322,7 +337,7 @@ public final class ScreenIsland {
             try? await Task.sleep(for: delay)
             guard let self, !Task.isCancelled else { return }
             let p = Pointer.location
-            let overSensor = self.sensor.frame.contains(p) || (self.ears.isVisible && self.ears.frame.contains(p))
+            let overSensor = self.isOverSensors(p)
             guard overSensor || (self.machine.state == .peek && self.isInsideIsland(p)) else { return }
             if self.pointerSpeed() > Self.hoverMaxSpeed {
                 self.scheduleHoverCheck(after: .milliseconds(60))

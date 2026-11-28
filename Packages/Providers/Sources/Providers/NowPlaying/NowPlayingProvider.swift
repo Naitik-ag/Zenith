@@ -46,6 +46,9 @@ public final class NowPlayingProvider {
 
     public func stop() {
         running = false
+        noneTask?.cancel()
+        noneTask = nil
+        lastEmitted = nil
         restartTask?.cancel()
         pausedTimeout?.cancel()
         fallback?.stop()
@@ -160,12 +163,22 @@ public final class NowPlayingProvider {
         case .error(let m):
             log.error("Now Playing helper: \(m, privacy: .public)")
         case .none:
-            state = nil
-            artwork = nil
-            tint = nil
-            pausedTimeout?.cancel()
-            sink?.end(Self.activityID)
+            // Sources flap (a web page looping a short clip reports "nothing" between loops). End
+            // the activity only if nothing comes back within a few seconds, so the island doesn't
+            // grow and shrink every loop.
             receivedFirstState = true
+            guard state != nil, noneTask == nil else { return }
+            noneTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: Self.noneGrace)
+                guard let self, !Task.isCancelled else { return }
+                self.noneTask = nil
+                self.state = nil
+                self.artwork = nil
+                self.tint = nil
+                self.lastEmitted = nil
+                self.pausedTimeout?.cancel()
+                self.sink?.end(Self.activityID)
+            }
         case .artwork(let id, let data):
             pendingArtwork = (id, data)
         case .state(let s):
@@ -173,7 +186,29 @@ public final class NowPlayingProvider {
         }
     }
 
+    static let noneGrace: Duration = .seconds(3)
+    private var noneTask: Task<Void, Never>?
+    private var lastEmitted: NowPlayingState?
+
+    /// True when `new` says nothing the island doesn't already show: same track, state, art and
+    /// rate, and a position that matches extrapolating the previous one. Browsers re-report the
+    /// position every few seconds; redrawing for each would cost CPU for nothing.
+    nonisolated static func isRedundant(_ new: NowPlayingState, after old: NowPlayingState?) -> Bool {
+        guard let old, old.trackKey == new.trackKey, old.isPlaying == new.isPlaying, old.artworkID == new.artworkID,
+              old.duration == new.duration, old.rate == new.rate, old.bundleID == new.bundleID else { return false }
+        let projected = MediaState(isPlaying: old.isPlaying, duration: old.duration, elapsed: old.elapsed, elapsedAt: old.elapsedAt,
+                                   rate: (old.rate ?? 0) > 0 ? old.rate! : 1).position(at: new.elapsedAt)
+        guard let p = projected, let e = new.elapsed else { return projected == nil && new.elapsed == nil }
+        return abs(p - e) < 1.5
+    }
+
     private func apply(_ s: NowPlayingState) {
+        noneTask?.cancel()
+        noneTask = nil
+        if Self.isRedundant(s, after: lastEmitted), pendingArtwork == nil || s.artworkID == nil || artwork?.id == s.artworkID {
+            state = s
+            return
+        }
         if let id = s.artworkID, artwork?.id != id, let pending = pendingArtwork, pending.id == id {
             if let img = Artwork.decode(pending.data) {
                 artwork = ActivityImage(id: id, image: img)
@@ -189,6 +224,7 @@ public final class NowPlayingProvider {
         }
         state = s
         guard s.title != nil else { sink?.end(Self.activityID); return }
+        lastEmitted = s
         let activity = makeActivity(s)
         sink?.upsert(activity)
 

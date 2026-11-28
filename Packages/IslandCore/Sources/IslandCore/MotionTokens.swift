@@ -43,17 +43,25 @@ public struct SpringToken: Sendable, Equatable {
     }
 }
 
-/// Motion tokens from PLAN.md §8.
+/// Motion tokens from PLAN.md §8, retuned in the fluidity pass (2026-11-29) toward the feel of
+/// Alcove's own demo (softer responses, a visible settle on every change; see ADR 0005).
 public enum MotionTokens {
-    public static let islandExpand = SpringToken(response: 0.42, dampingRatio: 0.86)
-    public static let islandCollapse = SpringToken(response: 0.34, dampingRatio: 1.0)
-    public static let islandPeek = SpringToken(response: 0.30, dampingRatio: 0.92)
-    public static let islandKeyboard = SpringToken(response: 0.25, dampingRatio: 1.0)
-    public static let islandFling = SpringToken(response: 0.42, dampingRatio: 0.8)
+    public static let islandExpand = SpringToken(response: 0.50, dampingRatio: 0.80)
+    /// Collapse settles too (≈2% overshoot): a liquid surface coming to rest, not a shutter.
+    public static let islandCollapse = SpringToken(response: 0.46, dampingRatio: 0.78)
+    public static let islandPeek = SpringToken(response: 0.40, dampingRatio: 0.70)
+    public static let islandKeyboard = SpringToken(response: 0.30, dampingRatio: 0.90)
+    public static let islandFling = SpringToken(response: 0.45, dampingRatio: 0.75)
+    /// Pointer arrives: the island swells at once (scale 1.075) before hover intent opens it.
+    public static let hoverLift = SpringToken(response: 0.40, dampingRatio: 0.45)
+    public static let hoverRest = SpringToken(response: 0.44, dampingRatio: 0.71)
+    /// Content arriving in Peek/Expanded: springs in from scale 0.8, a third of its height away.
+    public static let contentEnter = SpringToken(response: 0.51, dampingRatio: 0.62)
+    public static let hoverLiftScale: Double = 1.075
 
     /// Which spring drives a change between two states. Growing into Expanded is the "alive"
-    /// spring; any shrink is the no-bounce collapse (no force applied → no bounce); smaller
-    /// growth (Dormant → Compact/Peek) uses the quick peek spring.
+    /// spring; any shrink is the settling collapse; smaller growth (Dormant → Compact/Peek) uses
+    /// the peek spring.
     public static func spring(from: IslandState, to: IslandState) -> SpringToken {
         if to == .expanded { return islandExpand }
         if rank(to) < rank(from) { return islandCollapse }

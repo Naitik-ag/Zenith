@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import IslandCore
 import IslandUI
 import SwiftUI
@@ -85,6 +86,7 @@ final class ContentHost {
         h.sizingOptions = []
         h.frame = frameInStage
         h.wantsLayer = true
+        h.layerUsesCoreImageFilters = true // the entrance blur
         let m = CALayer()
         m.backgroundColor = CGColor(gray: 0, alpha: 1)
         m.cornerCurve = .continuous
@@ -139,7 +141,76 @@ final class ContentHost {
         CATransaction.commit()
     }
 
+    /// Content arriving (fluidity pass, ADR 0005): springs in from scale 0.8 about the top centre,
+    /// starting a third of its height higher (out of the notch), from a soft blur, 40 ms after
+    /// the shape starts. Opacity, transform and blur radius only; the blur filter exists for the
+    /// length of the entrance and is removed after it, so nothing renders offscreen at rest.
+    private func enter(_ layer: CALayer) {
+        let height: CGFloat = {
+            if case .peek = model.mode { return metrics.peekSize.height - metrics.notchHeight }
+            return metrics.expandedSize.height - metrics.notchHeight
+        }()
+        let w = layer.bounds.width, hgt = layer.bounds.height
+        let flipped = layer.contentsAreFlipped()
+        let top = CGPoint(x: w / 2, y: flipped ? 0 : hgt)
+        let anchor = CGPoint(x: layer.anchorPoint.x * w, y: layer.anchorPoint.y * hgt)
+        let travel = (flipped ? -1 : 1) * height / 3
+        // pivot → anchor, scale, back, then shift up by `travel`.
+        var m = CATransform3DMakeTranslation(top.x - anchor.x, top.y - anchor.y + travel, 0)
+        m = CATransform3DScale(m, 0.8, 0.8, 1)
+        m = CATransform3DTranslate(m, anchor.x - top.x, anchor.y - top.y, 0)
+
+        let begin = CACurrentMediaTime() + ContentMotion.enterDelay
+        let token = MotionTokens.contentEnter
+        func spring(_ key: String, _ from: Any, _ to: Any) -> CASpringAnimation {
+            let a = CASpringAnimation(keyPath: key)
+            a.mass = token.mass; a.stiffness = token.stiffness; a.damping = token.damping
+            a.fromValue = from; a.toValue = to
+            a.beginTime = begin
+            a.fillMode = .backwards
+            a.duration = max(a.settlingDuration, token.settlingDuration())
+            return a
+        }
+        let radius = min(10, max(4, height / 6))
+        let blur = CIFilter(name: "CIGaussianBlur")
+        blur?.name = "blur"
+        blur?.setValue(0, forKey: kCIInputRadiusKey)
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.opacity = 1
+        layer.sublayerTransform = CATransform3DIdentity
+        if let blur { layer.filters = [blur] }
+        let o = CABasicAnimation(keyPath: "opacity")
+        o.fromValue = 0; o.toValue = 1
+        o.beginTime = begin; o.fillMode = .backwards
+        o.duration = 0.24
+        o.timingFunction = ContentMotion.easeOutStrong
+        layer.add(o, forKey: "content.opacity")
+        layer.add(spring("sublayerTransform", NSValue(caTransform3D: m), NSValue(caTransform3D: CATransform3DIdentity)), forKey: "content.enter")
+        if blur != nil {
+            let b = CABasicAnimation(keyPath: "filters.blur.inputRadius")
+            b.fromValue = radius; b.toValue = 0
+            b.beginTime = begin; b.fillMode = .backwards
+            b.duration = 0.28
+            b.timingFunction = ContentMotion.easeOutStrong
+            layer.add(b, forKey: "content.blur")
+            // Drop the filter once it's done: a zero-radius filter would still render offscreen.
+            Task { @MainActor [weak layer] in
+                try? await Task.sleep(for: .milliseconds(360))
+                guard let layer, layer.animation(forKey: "content.blur") == nil else { return }
+                layer.filters = nil
+            }
+        }
+        CATransaction.commit()
+    }
+
     private func fade(_ layer: CALayer, in visible: Bool, reduceMotion: Bool) {
+        let arriving = visible && (layer.presentation()?.opacity ?? layer.opacity) < 0.5
+        if arriving, !reduceMotion {
+            enter(layer)
+            return
+        }
         if reduceMotion {
             CATransaction.begin()
             CATransaction.setDisableActions(true)

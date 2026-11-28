@@ -101,17 +101,22 @@ struct IslandPathTests {
 @Suite("Motion tokens")
 struct MotionTokenTests {
     @Test func springPhysicsMatchesResponseAndDamping() {
-        let t = MotionTokens.islandExpand
+        let t = SpringToken(response: 0.42, dampingRatio: 0.86)
         #expect(abs(t.stiffness - 223.8) < 0.1)          // (2π / 0.42)²
         #expect(abs(t.damping - 25.73) < 0.01)           // 4π·0.86 / 0.42
         #expect(t.overshoot > 0.004 && t.overshoot < 0.01)
-        #expect(MotionTokens.islandCollapse.overshoot == 0)
+        #expect(SpringToken(response: 0.34, dampingRatio: 1).overshoot == 0)
         #expect(t.settlingDuration() > 0.4 && t.settlingDuration() < 1.0)
+        // Fluidity pass: every island spring settles visibly but never wobbles (≤ 5% overshoot).
+        for token in [MotionTokens.islandExpand, MotionTokens.islandCollapse, MotionTokens.islandPeek, MotionTokens.islandFling] {
+            #expect(token.overshoot > 0.005 && token.overshoot <= 0.05)
+            #expect(token.settlingDuration() < 1.3)
+        }
     }
 
     @Test func settlingCoversTheCriticallyDampedTail() {
         // Regression: e^(-ωt) alone ends island.collapse while it is still ~0.8% short (a visible snap).
-        let c = MotionTokens.islandCollapse
+        let c = SpringToken(response: 0.34, dampingRatio: 1)
         let omega = 2 * Double.pi / c.response
         let t = c.settlingDuration()
         #expect((1 + omega * t) * exp(-omega * t) <= 0.001)

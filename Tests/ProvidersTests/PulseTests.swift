@@ -186,6 +186,23 @@ final class NowPlayingTests: XCTestCase {
         XCTAssertEqual(paused.position(at: t0.addingTimeInterval(5)), 10)
     }
 
+    func testRedundantPositionReportsAreSkipped() {
+        let t0 = Date(timeIntervalSince1970: 0)
+        let a = NowPlayingState(isPlaying: true, title: "Song", duration: 200, elapsed: 10, elapsedAt: t0, rate: 1)
+        var b = a
+        b.elapsed = 15; b.elapsedAt = t0.addingTimeInterval(5)   // consistent with playing on
+        XCTAssertTrue(NowPlayingProvider.isRedundant(b, after: a))
+        b.elapsed = 60                                             // a seek
+        XCTAssertFalse(NowPlayingProvider.isRedundant(b, after: a))
+        var c = a
+        c.isPlaying = false                                        // paused
+        XCTAssertFalse(NowPlayingProvider.isRedundant(c, after: a))
+        var d = a
+        d.title = "Next"                                           // new track
+        XCTAssertFalse(NowPlayingProvider.isRedundant(d, after: a))
+        XCTAssertFalse(NowPlayingProvider.isRedundant(a, after: nil))
+    }
+
     func testLineSplitter() {
         final class Box: @unchecked Sendable { var lines: [String] = [] }
         let box = Box()

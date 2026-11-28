@@ -270,8 +270,9 @@ struct SourceAppIcon: View {
     }
 }
 
-/// Elapsed · bar · remaining. Ticks once a second while the panel is open; the fill glides between
-/// ticks (a render-server scale animation). Drag or click to seek; the bar holds the new position
+/// Elapsed · bar · remaining. Ticks once a second while the panel is open. No glide between ticks:
+/// a SwiftUI animation runs in the app at 120 Hz and cost 60+ dropped frames per 15 s of morphing
+/// (measured, ADR 0005). Drag or click to seek; the bar holds the new position
 /// until the player confirms it. Live streams (no duration) show LIVE instead of a bar.
 struct Scrubber: View {
     let media: MediaState
@@ -298,7 +299,6 @@ struct Scrubber: View {
                         LevelBar(value: fraction, tint: tint, fallbackAccent: true)
                             .frame(height: hovering || dragFraction != nil ? 6 : 4)
                             .frame(maxHeight: .infinity)
-                            .animation(dragFraction == nil && media.isPlaying ? .linear(duration: 1) : nil, value: fraction)
                             .contentShape(Rectangle())
                             .gesture(DragGesture(minimumDistance: 0)
                                 .onChanged { v in
