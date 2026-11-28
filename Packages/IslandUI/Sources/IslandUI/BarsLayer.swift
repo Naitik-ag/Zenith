@@ -8,6 +8,38 @@ import SwiftUI
 public final class BarsLayer: CALayer {
     private var barLayers: [CALayer] = []
     private var restApplied = false
+    private var isPlaying = false
+
+    /// Live levels (0…1 per bar) from the waveform; each update glides there in ~50 ms in the
+    /// render server. Ignored while paused.
+    @MainActor
+    public func setLevels(_ levels: [Float]) {
+        guard isPlaying, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (i, b) in barLayers.enumerated() where i < levels.count {
+            b.removeAnimation(forKey: "bounce")
+            b.removeAnimation(forKey: "rest")
+            let from = (b.presentation()?.value(forKeyPath: "transform.scale.y") as? CGFloat) ?? Self.rest
+            // Quiet never looks lower than paused.
+            let to = max(Self.rest, min(1, CGFloat(levels[i])))
+            b.transform = CATransform3DMakeScale(1, to, 1)
+            let a = CABasicAnimation(keyPath: "transform.scale.y")
+            a.fromValue = from; a.toValue = to; a.duration = 0.066
+            a.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            b.add(a, forKey: "level")
+        }
+        restApplied = false
+        CATransaction.commit()
+    }
+
+    /// The live waveform stopped: go back to the synthetic motion (or rest when paused).
+    @MainActor
+    func waveformEnded() {
+        guard let c = barLayers.first?.backgroundColor else { return }
+        restApplied = false
+        set(color: c, playing: isPlaying)
+    }
     nonisolated static var noActions: [String: CAAction] {
         ["bounds": NSNull(), "position": NSNull(), "transform": NSNull(), "opacity": NSNull(), "backgroundColor": NSNull()]
     }
@@ -23,6 +55,7 @@ public final class BarsLayer: CALayer {
 
     public override init() {
         super.init()
+        WaveformBus.register(self) // layers are created on the main thread
         actions = BarsLayer.noActions
         for _ in 0..<4 {
             let b = CALayer()
@@ -49,7 +82,11 @@ public final class BarsLayer: CALayer {
     @MainActor
     public func set(color: CGColor, playing: Bool) {
         for b in barLayers { b.backgroundColor = color }
-        let animate = playing && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        isPlaying = playing
+        // Live levels own the bars while playing; a SwiftUI re-render mustn't reset them.
+        if playing, WaveformBus.isLive { return }
+        // With a live waveform the levels drive the bars; no synthetic keyframes.
+        let animate = playing && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && !WaveformBus.isLive
         let animating = barLayers.first?.animation(forKey: "bounce") != nil
         // Nothing to do if already in the wanted state (the first paused draw still needs its rest pose).
         guard animate != animating || (!animate && !restApplied) else { return }
@@ -89,6 +126,30 @@ public final class BarsLayer: CALayer {
     }
 }
 
+
+/// Fans live waveform levels out to every bars layer on screen, bypassing SwiftUI (30 updates a
+/// second through view state would re-render the panel each time).
+@MainActor
+public enum WaveformBus {
+    // Only touched on the main thread (layers are created and updated there).
+    nonisolated(unsafe) private static let layers = NSHashTable<BarsLayer>.weakObjects()
+    public private(set) static var isLive = false
+
+    nonisolated static func register(_ layer: BarsLayer) { layers.add(layer) }
+
+    /// New levels from the analyser.
+    public static func publish(_ levels: [Float]) {
+        isLive = true
+        for l in layers.allObjects { l.setLevels(levels) }
+    }
+
+    /// The analyser stopped (paused, disabled, permission denied).
+    public static func end() {
+        guard isLive else { return }
+        isLive = false
+        for l in layers.allObjects { l.waveformEnded() }
+    }
+}
 
 /// The same bars for SwiftUI views (track peek, media panel): a Core Animation layer behind an
 /// NSViewRepresentable, so the motion runs in the render server, not in the app at 120 Hz.

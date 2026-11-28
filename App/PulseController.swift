@@ -3,6 +3,7 @@ import IslandCore
 import IslandRender
 import IslandUI
 import Observation
+import os
 import Providers
 
 /// Starts and stops the M2 · Pulse providers as their Settings toggles change. Each provider is
@@ -17,6 +18,13 @@ final class PulseController {
     private lazy var privacy = PrivacyIndicatorProvider(sink: coordinator)
     private lazy var bluetooth = BluetoothDeviceProvider(sink: coordinator)
     private var applied: [String: Bool] = [:]
+    private lazy var waveform = AudioWaveform { levels in
+        if !WaveformBus.isLive { Logger(subsystem: "dev.debz.zenith", category: "waveform").info("Live waveform started") }
+        WaveformBus.publish(levels)
+    }
+    private var mediaPlaying = false
+    /// The tap was refused (audio-capture permission denied); Settings shows how to fix it.
+    private(set) var waveformDenied = false
 
     init(coordinator: IslandCoordinator, prefs: ZenithPreferences) {
         self.coordinator = coordinator
@@ -32,11 +40,109 @@ final class PulseController {
             case .previous: self.nowPlaying.send(.previous)
             case .seek(let t): self.nowPlaying.seek(to: t)
             case .showOutputs: self.showOutputMenu()
+            case .like: self.nowPlaying.send(.like)
+            case .shuffle: self.nowPlaying.send(.shuffle)
+            case .cycleRepeat: self.nowPlaying.send(.cycleRepeat)
+            case .skip(let seconds): self.nowPlaying.send(.skip(seconds: seconds))
             }
+        }
+        nowPlaying.onPlayingChanged = { [weak self] playing in
+            self?.mediaPlaying = playing
+            self?.updateWaveform()
         }
         apply(launch: true)
         observe()
     }
+
+    /// Now Playing items for the island's right-click menu (shuffle, repeat, speed, link, app).
+    /// Only what the current player supports appears.
+    func mediaMenuItems() -> [NSMenuItem] {
+        guard prefs.nowPlayingEnabled, let activity = nowPlaying.lastActivity, let media = activity.media else { return [] }
+        var items: [NSMenuItem] = [NSMenuItem.sectionHeader(title: activity.title)]
+        let np = nowPlaying
+        let caps = media.capabilities
+        if caps.contains(.shuffle) {
+            let i = ClosureMenuItem("Shuffle") { np.send(.shuffle) }
+            i.state = media.shuffleOn == true ? .on : .off
+            i.image = NSImage(systemSymbolName: "shuffle", accessibilityDescription: nil)
+            items.append(i)
+        }
+        if caps.contains(.repeat) {
+            let mode = media.repeatMode ?? .off
+            if media.bundleID == PlayerScripting.spotify {
+                // Spotify's script can only toggle repeat (no "one" mode).
+                let i = ClosureMenuItem("Repeat") { np.send(.cycleRepeat) }
+                i.state = mode == .off ? .off : .on
+                i.image = NSImage(systemSymbolName: "repeat", accessibilityDescription: nil)
+                items.append(i)
+            } else {
+                let sub = NSMenu()
+                for (title, target) in [("Off", RepeatMode.off), ("All", .all), ("One", .one)] {
+                    let i = ClosureMenuItem(title) { np.setRepeat(target) }
+                    i.state = mode == target ? .on : .off
+                    sub.addItem(i)
+                }
+                let item = NSMenuItem(title: "Repeat", action: nil, keyEquivalent: "")
+                item.image = NSImage(systemSymbolName: mode == .one ? "repeat.1" : "repeat", accessibilityDescription: nil)
+                item.submenu = sub
+                items.append(item)
+            }
+        }
+        if caps.contains(.rate) {
+            let speed = NSMenu()
+            for r in [0.5, 0.75, 1.0, 1.25, 1.5, 2.0] {
+                let i = ClosureMenuItem(String(format: "%g×", r)) { np.send(.rate(r)) }
+                i.state = abs(media.rate - r) < 0.01 ? .on : .off
+                speed.addItem(i)
+            }
+            let item = NSMenuItem(title: "Playback Speed", action: nil, keyEquivalent: "")
+            item.image = NSImage(systemSymbolName: "gauge.with.dots.needle.50percent", accessibilityDescription: nil)
+            item.submenu = speed
+            items.append(item)
+        }
+        if media.bundleID == PlayerScripting.spotify {
+            let coordinator = self.coordinator
+            let i = ClosureMenuItem("Copy Song Link") {
+                Task { @MainActor in
+                    // Confirm in the island either way: the copy is otherwise invisible.
+                    guard let url = await PlayerScripting.spotifyLink() else {
+                        coordinator.peek(Activity(id: "media.link", priority: .hud, title: "Allow Zenith to control Spotify",
+                                                  subtitle: "Privacy & Security › Automation", symbol: "exclamationmark.triangle.fill",
+                                                  tint: .orange), duration: .milliseconds(2600))
+                        return
+                    }
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                    coordinator.peek(Activity(id: "media.link", priority: .hud, title: "Link copied", subtitle: activity.title,
+                                              symbol: "link", tint: activity.tint), duration: .milliseconds(1600))
+                }
+            }
+            i.image = NSImage(systemSymbolName: "link", accessibilityDescription: nil)
+            items.append(i)
+        }
+        if let id = media.bundleID, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+            let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+            let i = ClosureMenuItem("Open \(name)") { NSWorkspace.shared.openApplication(at: url, configuration: .init()) }
+            i.image = NSImage(systemSymbolName: "arrow.up.forward.app", accessibilityDescription: nil)
+            items.append(i)
+        }
+        return items
+    }
+
+    /// The tap runs only while the setting is on and something is playing.
+    private func updateWaveform() {
+        let want = prefs.liveWaveform && prefs.nowPlayingEnabled && mediaPlaying
+        if want, !waveform.isRunning {
+            waveformDenied = !waveform.start()
+            if waveformDenied { WaveformBus.end() }
+        } else if !want, waveform.isRunning {
+            waveform.stop()
+            WaveformBus.end()
+        }
+    }
+
+    /// The panel opened: refresh state that's read on demand (Spotify's shuffle/repeat).
+    func panelOpened() { nowPlaying.refreshScriptedModes() }
 
     /// The media panel's output button: a menu of speakers, headphones and AirPlay devices.
     private func showOutputMenu() {
@@ -65,6 +171,9 @@ final class PulseController {
             _ = prefs.replaceSystemHUDs
             _ = prefs.nowPlayingEnabled
             _ = prefs.trackChangePeeks
+            _ = prefs.cleanMediaTitles
+            _ = prefs.hideMediaWhileSourceActive
+            _ = prefs.liveWaveform
             _ = prefs.batteryEnabled
             _ = prefs.privacyIndicatorEnabled
             _ = prefs.bluetoothDevicesEnabled
@@ -86,6 +195,9 @@ final class PulseController {
             hud.setEnabled(true, prompt: !launch || askAtLaunch)
         }, off: { [hud] in hud.setEnabled(false, prompt: false) })
         nowPlaying.peeksOnTrackChange = prefs.trackChangePeeks
+        nowPlaying.cleansTitles = prefs.cleanMediaTitles
+        nowPlaying.hidesWhileSourceActive = prefs.hideMediaWhileSourceActive
+        updateWaveform()
         toggle("nowPlaying", prefs.nowPlayingEnabled, on: nowPlaying.start, off: nowPlaying.stop)
         toggle("battery", prefs.batteryEnabled, on: battery.start, off: battery.stop)
         toggle("privacy", prefs.privacyIndicatorEnabled, on: privacy.start, off: privacy.stop)
@@ -100,6 +212,7 @@ final class PulseController {
     }
 
     func stopAll() {
+        waveform.stop()
         hud.setEnabled(false, prompt: false)
         nowPlaying.stop()
         battery.stop()

@@ -453,6 +453,7 @@ public final class ScreenIsland {
         var dy: CGFloat = 0
         var samples: [(t: TimeInterval, dx: CGFloat, dy: CGFloat)] = []
         var canCycle: Bool = false
+        var skipsMedia: Bool = false
         enum Axis { case horizontal, vertical }
 
         /// Finger velocity in points per second over the last 100 ms.
@@ -488,6 +489,11 @@ public final class ScreenIsland {
                 g.axis = abs(g.dx) > abs(g.dy) ? .horizontal : .vertical
                 if g.axis == .horizontal {
                     g.canCycle = g.startState == .compact && (delegate?.island(self, canCycleForward: g.dx < 0) ?? false)
+                    // In the open panel a sideways swipe on media skips (Alcove); in Compact it always
+                    // switches activities, so the same gesture never changes meaning with context.
+                    if g.startState == .expanded, let m = delegate?.arbiterResult.primary?.media, m.canControl {
+                        g.skipsMedia = m.capabilities.contains(.nextPrevious) || m.capabilities.contains(.skipInterval)
+                    }
                 }
             }
             gesture = g
@@ -504,6 +510,11 @@ public final class ScreenIsland {
         case .vertical?:
             surface.track(trackedSpec(g))
         case .horizontal?:
+            if g.skipsMedia {
+                // The panel's content follows the finger a little (rubber-banded), then springs back.
+                content.nudge(rubberBand(g.dx, dimension: 40), animated: false)
+                return
+            }
             guard g.startState == .compact else { return }
             let x = g.canCycle ? (abs(g.dx) < 40 ? g.dx : (g.dx < 0 ? -1 : 1) * (40 + rubberBand(abs(g.dx) - 40, dimension: 30)))
                                : rubberBand(g.dx, dimension: 24)
@@ -582,8 +593,22 @@ public final class ScreenIsland {
                 }
             }
         case .horizontal?:
-            guard g.startState == .compact else { return }
             let forward = g.dx < 0
+            if g.skipsMedia {
+                let commit = !cancelled && (abs(g.dx) > Self.cycleDistance || abs(v.dx) > Self.commitVelocity)
+                content.nudge(0, animated: true)
+                if commit, let m = delegate?.arbiterResult.primary?.media {
+                    haptic()
+                    // Finger left = next, like iOS. Interval players skip ±15/30 s instead.
+                    if m.capabilities.contains(.nextPrevious) {
+                        delegate?.island(self, media: forward ? .next : .previous)
+                    } else {
+                        delegate?.island(self, media: .skip(forward ? 30 : -15))
+                    }
+                }
+                return
+            }
+            guard g.startState == .compact else { return }
             if !cancelled, g.canCycle, abs(g.dx) > Self.cycleDistance || abs(v.dx) > Self.commitVelocity {
                 haptic()
                 delegate?.island(self, cycleForward: forward)

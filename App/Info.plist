@@ -26,6 +26,8 @@
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Zenith controls Music or Spotify from the island when its Now Playing helper isn't available.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Zenith's live waveform moves with the sound your Mac is playing. Audio is analysed into four levels on your Mac; nothing is recorded or saved.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Zenith shows your AirPods and headphones in the island when they connect, with their battery levels.</string>
 	<key>NSHumanReadableCopyright</key>

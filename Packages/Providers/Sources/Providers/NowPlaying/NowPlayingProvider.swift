@@ -7,6 +7,15 @@ public enum MediaCommand: String, Sendable {
     case toggle, play, pause, next, previous
 }
 
+/// Extra controls, each sent the way the current player supports it.
+public enum MediaExtra: Sendable, Equatable {
+    case like
+    case shuffle
+    case cycleRepeat
+    case rate(Double)
+    case skip(seconds: Double)
+}
+
 /// Now Playing (PLAN.md §3.2). Runs the helper in Apple's perl, turns its event stream into the
 /// island's media activity, and sends transport commands back. The helper is idle while nothing
 /// changes; if it dies it restarts with backoff, and after repeated failures Zenith falls back to
@@ -34,6 +43,38 @@ public final class NowPlayingProvider {
 
     /// Peek when the track changes while playing.
     public var peeksOnTrackChange = true
+    /// Drop "(Remastered 2011)", "- Radio Edit" and the like from titles (Alcove's "hide title extras").
+    public var cleansTitles = false
+    /// Hide the activity while the playing app is frontmost (you're already looking at it).
+    public var hidesWhileSourceActive = false {
+        didSet {
+            guard hidesWhileSourceActive != oldValue else { return }
+            observeFrontmost(hidesWhileSourceActive)
+            if let s = state { lastEmitted = nil; apply(s) }
+        }
+    }
+    private var frontmostObserver: NSObjectProtocol?
+    private var sourceIsFrontmost = false
+
+    private func observeFrontmost(_ on: Bool) {
+        if let o = frontmostObserver { NSWorkspace.shared.notificationCenter.removeObserver(o) }
+        frontmostObserver = nil
+        sourceIsFrontmost = false
+        guard on else { return }
+        frontmostObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] n in
+            let id = (n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let front = id != nil && id == self.state?.bundleID
+                guard front != self.sourceIsFrontmost else { return }
+                self.sourceIsFrontmost = front
+                if let s = self.state { self.lastEmitted = nil; self.apply(s) }
+            }
+        }
+        sourceIsFrontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == state?.bundleID
+    }
 
     public init(sink: ActivitySink) { self.sink = sink }
 
@@ -56,6 +97,7 @@ public final class NowPlayingProvider {
         terminate()
         sink?.end(Self.activityID)
         state = nil
+        reportedPlaying = false
     }
 
     public func send(_ command: MediaCommand) {
@@ -73,6 +115,100 @@ public final class NowPlayingProvider {
 
     public func seek(to seconds: TimeInterval) {
         write("seek \(max(0, seconds))\n")
+    }
+
+    /// Called when playback starts or stops (drives the live waveform tap).
+    public var onPlayingChanged: (@MainActor (Bool) -> Void)?
+    private var reportedPlaying = false {
+        didSet { if reportedPlaying != oldValue { onPlayingChanged?(reportedPlaying) } }
+    }
+
+    /// The media activity as last shown (for menus).
+    public private(set) var lastActivity: Activity?
+
+    /// Spotify's shuffle/repeat, read over Apple Events (it doesn't publish them to MediaRemote).
+    private var scriptedModes: (shuffle: Bool, repeating: Bool)?
+    static let automationKey = "automationGranted.spotify"
+
+    /// Re-read Spotify's modes, but only once the user has allowed Automation (never prompts).
+    public func refreshScriptedModes() {
+        guard state?.bundleID == PlayerScripting.spotify, UserDefaults.standard.bool(forKey: Self.automationKey) else { return }
+        Task { @MainActor [weak self] in
+            guard let modes = await PlayerScripting.spotifyModes(), let self else { return }
+            self.applyScriptedModes(modes)
+        }
+    }
+
+    private func applyScriptedModes(_ modes: (shuffle: Bool, repeating: Bool)) {
+        UserDefaults.standard.set(true, forKey: Self.automationKey)
+        guard scriptedModes?.shuffle != modes.shuffle || scriptedModes?.repeating != modes.repeating else { return }
+        scriptedModes = modes
+        if let s = state { lastEmitted = nil; apply(s) }
+    }
+
+    /// After a scripted toggle: read the new modes back (this is a user action, so a prompt is fine).
+    private func confirmScriptedModes() {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard let modes = await PlayerScripting.spotifyModes() else { return }
+            self?.applyScriptedModes(modes)
+        }
+    }
+
+    /// Set a specific repeat mode (the menu's Off / All / One), where the player allows it.
+    public func setRepeat(_ mode: RepeatMode) {
+        if state?.commands?.contains(25) == true {
+            write("repeatmode \(mode.mediaRemote)\n")
+        } else if (lastActivity?.media?.repeatMode ?? .off) != mode {
+            send(.cycleRepeat) // advance-only players: step until it matches (one step per click)
+        }
+    }
+
+    /// Repeat cycles off → all → one → off, like Music.
+    nonisolated static func nextRepeat(_ m: RepeatMode?) -> RepeatMode {
+        switch m ?? .off {
+        case .off: .all
+        case .all: .one
+        case .one: .off
+        }
+    }
+
+    /// The current player's bundle id (for app-specific menu items).
+    public var sourceBundleID: String? { state?.bundleID }
+    public var capabilities: MediaCapabilities { MediaCapabilities(commands: state?.commands ?? [4, 5, 24]) }
+
+    /// Shuffle, repeat, like, speed, skip: through MediaRemote where the player supports it,
+    /// otherwise through the player's own scripting (Spotify), which asks for Automation once.
+    public func send(_ extra: MediaExtra) {
+        let caps = capabilities
+        let bundle = state?.bundleID
+        switch extra {
+        case .like where caps.contains(.like):
+            write("cmd 21\n")
+        case .like:
+            if bundle == PlayerScripting.music { PlayerScripting.run(PlayerScripting.musicToggleFavorite) }
+        case .shuffle where caps.contains(.shuffle) && state?.commands != nil:
+            // Advance (6) if offered, else set the mode (26): off ↔ songs.
+            if state?.commands?.contains(6) == true { write("cmd 6\n") }
+            else { write("shufflemode \(lastActivity?.media?.shuffleOn == true ? 1 : 3)\n") }
+        case .shuffle:
+            if bundle == PlayerScripting.spotify {
+                PlayerScripting.run("tell application \"Spotify\" to set shuffling to not shuffling")
+                confirmScriptedModes()
+            }
+        case .cycleRepeat where caps.contains(.repeat) && state?.commands != nil:
+            if state?.commands?.contains(7) == true { write("cmd 7\n") }
+            else { write("repeatmode \(Self.nextRepeat(lastActivity?.media?.repeatMode).mediaRemote)\n") }
+        case .cycleRepeat:
+            if bundle == PlayerScripting.spotify {
+                PlayerScripting.run("tell application \"Spotify\" to set repeating to not repeating")
+                confirmScriptedModes()
+            }
+        case .rate(let r):
+            write("rate \(r)\n")
+        case .skip(let s):
+            write("skip \(s)\n")
+        }
     }
 
     // MARK: - Helper process
@@ -176,6 +312,9 @@ public final class NowPlayingProvider {
                 self.artwork = nil
                 self.tint = nil
                 self.lastEmitted = nil
+                self.lastActivity = nil
+                self.scriptedModes = nil
+                self.reportedPlaying = false
                 self.pausedTimeout?.cancel()
                 self.sink?.end(Self.activityID)
             }
@@ -195,7 +334,9 @@ public final class NowPlayingProvider {
     /// position every few seconds; redrawing for each would cost CPU for nothing.
     nonisolated static func isRedundant(_ new: NowPlayingState, after old: NowPlayingState?) -> Bool {
         guard let old, old.trackKey == new.trackKey, old.isPlaying == new.isPlaying, old.artworkID == new.artworkID,
-              old.duration == new.duration, old.rate == new.rate, old.bundleID == new.bundleID else { return false }
+              old.duration == new.duration, old.rate == new.rate, old.bundleID == new.bundleID,
+              old.commands == new.commands, old.shuffleMode == new.shuffleMode, old.repeatMode == new.repeatMode,
+              old.liked == new.liked, old.explicit == new.explicit else { return false }
         let projected = MediaState(isPlaying: old.isPlaying, duration: old.duration, elapsed: old.elapsed, elapsedAt: old.elapsedAt,
                                    rate: (old.rate ?? 0) > 0 ? old.rate! : 1).position(at: new.elapsedAt)
         guard let p = projected, let e = new.elapsed else { return projected == nil && new.elapsed == nil }
@@ -224,8 +365,19 @@ public final class NowPlayingProvider {
         }
         state = s
         guard s.title != nil else { sink?.end(Self.activityID); return }
+        if hidesWhileSourceActive {
+            sourceIsFrontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == s.bundleID
+            if sourceIsFrontmost {
+                lastEmitted = nil
+                lastTrackKey = s.trackKey
+                sink?.end(Self.activityID)
+                return
+            }
+        }
         lastEmitted = s
         let activity = makeActivity(s)
+        lastActivity = activity
+        reportedPlaying = s.isPlaying
         sink?.upsert(activity)
 
         if trackChanged {
@@ -249,9 +401,19 @@ public final class NowPlayingProvider {
 
     private func makeActivity(_ s: NowPlayingState) -> Activity {
         let subtitle = [s.artist, s.album].compactMap { $0 }.joined(separator: " · ")
+        var caps = MediaCapabilities(commands: s.commands ?? [4, 5, 24])
+        // Spotify publishes no shuffle/repeat commands through MediaRemote but scripts them.
+        if s.bundleID == PlayerScripting.spotify { caps.formUnion([.shuffle, .repeat]) }
+        if s.bundleID == PlayerScripting.music { caps.insert(.like) }
         let media = MediaState(isPlaying: s.isPlaying, duration: s.duration, elapsed: s.elapsed, elapsedAt: s.elapsedAt,
-                               rate: (s.rate ?? 0) > 0 ? s.rate! : 1, bundleID: s.bundleID, canControl: fallback?.canControl ?? true)
-        return Activity(id: Self.activityID, priority: s.isPlaying ? .media : .ambient, title: s.title ?? "",
+                               rate: (s.rate ?? 0) > 0 ? s.rate! : 1, bundleID: s.bundleID, canControl: fallback?.canControl ?? true,
+                               capabilities: caps,
+                               shuffleOn: s.shuffleMode.map { $0 > 1 } ?? (s.bundleID == PlayerScripting.spotify ? scriptedModes?.shuffle : nil),
+                               repeatMode: s.repeatMode.flatMap(RepeatMode.init(mediaRemote:))
+                                   ?? (s.bundleID == PlayerScripting.spotify ? scriptedModes.map { $0.repeating ? .all : .off } : nil),
+                               liked: s.liked, isExplicit: s.explicit)
+        let title = cleansTitles ? TitleCleaner.clean(s.title ?? "") : (s.title ?? "")
+        return Activity(id: Self.activityID, priority: s.isPlaying ? .media : .ambient, title: title,
                         subtitle: subtitle.isEmpty ? nil : subtitle, symbol: "music.note",
                         updatedAt: .now, tint: tint, artwork: artwork, media: media)
     }

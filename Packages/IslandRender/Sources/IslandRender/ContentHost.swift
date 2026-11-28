@@ -39,6 +39,24 @@ final class ContentHost {
         animateMask(to: spec, token: token, velocity: 0, reduceMotion: reduceMotion)
     }
 
+    /// Sideways offset while a swipe-to-skip tracks (render-server transform on the content only).
+    func nudge(_ x: CGFloat, animated: Bool) {
+        guard let layer = host?.layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let from = layer.presentation()?.value(forKeyPath: "sublayerTransform.translation.x") as? CGFloat ?? 0
+        layer.setValue(x, forKeyPath: "sublayerTransform.translation.x")
+        if animated {
+            let t = MotionTokens.islandFling
+            let a = CASpringAnimation(keyPath: "sublayerTransform.translation.x")
+            a.mass = t.mass; a.stiffness = t.stiffness; a.damping = t.damping
+            a.fromValue = from; a.toValue = x
+            a.duration = a.settlingDuration
+            layer.add(a, forKey: "nudge")
+        }
+        CATransaction.commit()
+    }
+
     private static func geometry(for layout: IslandLayout) -> (IslandContentMetrics, CGRect) {
         let e = layout.spec(for: .expanded)
         let maxSpec = layout.maxExpandedSpec

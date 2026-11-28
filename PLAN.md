@@ -128,12 +128,12 @@ Henrik Ruscon, notarized) and its public changelog. ✅ = Zenith has it, ◐ = p
 | Motion | "Natural movement", speed Smooth/Fast/Instant, HUD overshoot | ◐ springs + 1:1 gestures · ○ speed setting, HUD overshoot → fluidity pass (next) |
 | Behaviour | Expand on hover, hover duration, tap to expand, peek duration, quick peek, idle activity + idle duration | ✅ hover/click · ○ durations as settings, idle activity → M3 |
 | Behaviour | Hide in full screen, hide in Mission Control, hide while gaming, hide from screen capture, haptics, launch at login, hide menu bar icon | ✅ full screen, capture, haptics · ○ Mission Control, gaming, launch at login, hide icon → M3 |
-| Gestures | Swipe to cycle / dismiss activity, swipe to toggle open, swipe horizontally to skip media | ✅ cycle, dismiss, open/close · ○ skip media by swipe → M3 |
-| Now Playing | Artwork, controls, scrubber, podcasts and live indicators, explicit badge | ✅ (LIVE) · ○ explicit badge |
-| Now Playing | Live waveform from real audio (audio capture permission), compact waveform toggle | ◐ animated bars · ○ real waveform via Core Audio process tap (asks for audio capture) → M3 |
-| Now Playing | Like/favourite, shuffle, repeat, playback speed, copy link, open in app, artwork flip on track change | ◐ open app · ○ the rest → M3 |
-| Now Playing | Output volume slider, output device / AirPlay picker, Spotify depth, browser tab focus | ○ → M3 |
-| Now Playing | Hide while the source app is frontmost, hide title extras ("– Remastered") | ○ → M3 |
+| Gestures | Swipe to cycle / dismiss activity, swipe to toggle open, swipe horizontally to skip media | ✅ all |
+| Now Playing | Artwork, controls, scrubber, podcasts and live indicators, explicit badge | ✅ incl. podcast ±15/30 and explicit badge |
+| Now Playing | Live waveform from real audio (audio capture permission), compact waveform toggle | ✅ opt-in Core Audio tap, 0.67% CPU ([ADR 0006](docs/decisions/0006-now-playing-extras.md)) |
+| Now Playing | Like/favourite, shuffle, repeat, playback speed, copy link, open in app, artwork flip on track change | ✅ favourite, shuffle, repeat, speed, Spotify link, open app (per player support) · ○ artwork flip |
+| Now Playing | Output volume slider, output device / AirPlay picker, Spotify depth, browser tab focus | ✅ output picker · ○ volume slider, browser tab focus |
+| Now Playing | Hide while the source app is frontmost, hide title extras ("– Remastered") | ✅ both (Settings) |
 | HUDs | Volume, brightness, keyboard backlight replacing the system HUD | ✅ (needs Accessibility) |
 | HUDs | Style options: show/hide percentage, label, symbol, device name, decibels; link settings between HUDs; BetterDisplay volume | ○ → M3 |
 | Battery | Charging, low battery threshold + warning, low power mode, sounds | ✅ events · ○ threshold setting, sounds |

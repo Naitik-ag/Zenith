@@ -6,10 +6,13 @@ import SwiftUI
 public struct PulseStatus {
     public var hudActive: @MainActor () -> Bool
     public var requestAccessibility: @MainActor () -> Void
+    public var waveformDenied: @MainActor () -> Bool
 
-    public init(hudActive: @escaping @MainActor () -> Bool, requestAccessibility: @escaping @MainActor () -> Void) {
+    public init(hudActive: @escaping @MainActor () -> Bool, requestAccessibility: @escaping @MainActor () -> Void,
+                waveformDenied: @escaping @MainActor () -> Bool = { false }) {
         self.hudActive = hudActive
         self.requestAccessibility = requestAccessibility
+        self.waveformDenied = waveformDenied
     }
 }
 
@@ -111,6 +114,7 @@ struct LiveActivitiesSettings: View {
     @Bindable var prefs: ZenithPreferences
     let status: PulseStatus?
     @State private var hudActive = true
+    @State private var waveformDenied = false
 
     var body: some View {
         Form {
@@ -141,10 +145,42 @@ struct LiveActivitiesSettings: View {
             Section("Now Playing") {
                 Toggle(isOn: $prefs.nowPlayingEnabled) {
                     Text("Show what's playing")
-                    Text("Album art and live bars beside the camera; controls and a scrubber when you open the island.")
+                    Text("Album art and live bars beside the camera; controls and a scrubber when you open the island. Swipe sideways in the open island to skip; right-click for shuffle, repeat and speed.")
                 }
                 Toggle("Peek when the track changes", isOn: $prefs.trackChangePeeks)
                     .disabled(!prefs.nowPlayingEnabled)
+                Toggle(isOn: $prefs.liveWaveform) {
+                    Text("Live waveform")
+                    Text("The bars move with the sound. macOS asks to let Zenith capture audio; it's turned into four levels on your Mac and never recorded.")
+                }
+                .disabled(!prefs.nowPlayingEnabled)
+                if prefs.liveWaveform, waveformDenied {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .accessibilityHidden(true)
+                        Text("Zenith can't hear audio yet, so the bars use their built-in motion.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        Button("Open Privacy & Security…") {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                    }
+                }
+                Toggle(isOn: $prefs.cleanMediaTitles) {
+                    Text("Tidy titles")
+                    Text("Hides “(Remastered 2011)”, “– Radio Edit” and similar.")
+                }
+                .disabled(!prefs.nowPlayingEnabled)
+                Toggle(isOn: $prefs.hideMediaWhileSourceActive) {
+                    Text("Hide while the playing app is in front")
+                    Text("You're already looking at it. Includes browsers playing video.")
+                }
+                .disabled(!prefs.nowPlayingEnabled)
             }
 
             Section("System") {
@@ -166,6 +202,12 @@ struct LiveActivitiesSettings: View {
         .scrollDisabled(true)
         .onAppear(perform: refresh)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+        .onChange(of: prefs.liveWaveform) {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(600))
+                refresh()
+            }
+        }
         .onChange(of: prefs.replaceSystemHUDs) {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(400))
@@ -174,7 +216,10 @@ struct LiveActivitiesSettings: View {
         }
     }
 
-    private func refresh() { hudActive = status?.hudActive() ?? true }
+    private func refresh() {
+        hudActive = status?.hudActive() ?? true
+        waveformDenied = status?.waveformDenied() ?? false
+    }
 }
 
 struct AppearanceSettings: View {

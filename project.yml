@@ -73,6 +73,7 @@ targets:
         NSHumanReadableCopyright: "MIT License. Copyright © 2026 Debayan G and Zenith contributors."
         NSPrincipalClass: NSApplication
         NSBluetoothAlwaysUsageDescription: "Zenith shows your AirPods and headphones in the island when they connect, with their battery levels."
+        NSAudioCaptureUsageDescription: "Zenith's live waveform moves with the sound your Mac is playing. Audio is analysed into four levels on your Mac; nothing is recorded or saved."
         NSAppleEventsUsageDescription: "Zenith controls Music or Spotify from the island when its Now Playing helper isn't available."
     settings:
       base:
@@ -81,6 +82,7 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         ENABLE_APP_SANDBOX: NO            # private APIs + global monitors rule out the sandbox
         OTHER_CODE_SIGN_FLAGS: "$(inherited) $(ZENITH_APP_SIGN_FLAGS)"
+        CODE_SIGN_ENTITLEMENTS: App/Zenith.entitlements
 
   # Loaded by /usr/bin/perl to read Now Playing (ADR 0002, Helpers/NowPlaying). Our own code, MIT.
   ZenithNowPlaying:

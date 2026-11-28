@@ -46,6 +46,11 @@ public enum MediaAction: Sendable, Equatable {
     case seek(TimeInterval)
     /// Show the audio output picker (speakers, AirPods, AirPlay).
     case showOutputs
+    case like
+    case shuffle
+    case cycleRepeat
+    /// Skip by seconds (podcasts): negative goes back.
+    case skip(Double)
 }
 
 public struct IslandContentView: View {

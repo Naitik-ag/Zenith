@@ -12,10 +12,15 @@
 //        "elapsed":12.0,"elapsedAt":1764331234.5,"rate":1,"bundle":"com.apple.Music","artworkId":"…"}
 //   out {"type":"none"}                                     nothing is playing anywhere
 //   in  toggle | play | pause | next | previous | seek <seconds>
+//       cmd <MRMediaRemoteCommand> | rate <speed> | skip <±seconds> | shufflemode <n> | repeatmode <n>
+//
+// State also carries "commands" (the player's supported MRMediaRemoteCommand ids, so Zenith only
+// shows controls that work) and, when the player publishes them, shuffle/repeat/rate/liked/explicit.
 
 #import <Foundation/Foundation.h>
 #import <dlfcn.h>
 #import <unistd.h>
+#import <math.h>
 
 typedef void (*MRRegisterFn)(dispatch_queue_t);
 typedef void (*MRGetInfoFn)(dispatch_queue_t, void (^)(NSDictionary *));
@@ -24,6 +29,9 @@ typedef void (*MRGetClientFn)(dispatch_queue_t, void (^)(id));
 typedef NSString *(*MRClientStringFn)(id);
 typedef Boolean (*MRSendFn)(int, NSDictionary *);
 typedef void (*MRSetElapsedFn)(double);
+typedef id (*MRLocalOriginFn)(void);
+typedef void (*MRGetCommandsFn)(id, dispatch_queue_t, void (^)(NSArray *));
+typedef int (*MRCommandInfoIntFn)(id);
 
 static MRGetInfoFn getInfo;
 static MRGetPlayingFn getPlaying;
@@ -31,6 +39,9 @@ static MRGetClientFn getClient;
 static MRClientStringFn clientBundle, clientParentBundle;
 static MRSendFn sendCommand;
 static MRSetElapsedFn setElapsed;
+static MRLocalOriginFn localOrigin;
+static MRGetCommandsFn getCommands;
+static MRCommandInfoIntFn commandOf, commandEnabled;
 static NSString *lastArtworkID;
 static BOOL refreshScheduled;
 
@@ -49,7 +60,7 @@ static void refresh(void) {
     getInfo(dispatch_get_main_queue(), ^(NSDictionary *info) {
         if (info.count == 0) { lastArtworkID = nil; emit(@{@"type": @"none"}); return; }
         getPlaying(dispatch_get_main_queue(), ^(BOOL playing) {
-            void (^finish)(NSString *) = ^(NSString *bundle) {
+            void (^finish)(NSString *, NSArray *) = ^(NSString *bundle, NSArray *commands) {
                 NSString *title = info[@"kMRMediaRemoteNowPlayingInfoTitle"];
                 NSString *artist = info[@"kMRMediaRemoteNowPlayingInfoArtist"];
                 NSString *album = info[@"kMRMediaRemoteNowPlayingInfoAlbum"];
@@ -76,16 +87,33 @@ static void refresh(void) {
                     @"rate": orNull(info[@"kMRMediaRemoteNowPlayingInfoPlaybackRate"]),
                     @"bundle": orNull(bundle),
                     @"artworkId": orNull(artID),
+                    @"commands": commands ?: @[],
+                    @"shuffle": orNull(info[@"kMRMediaRemoteNowPlayingInfoShuffleMode"]),
+                    @"repeat": orNull(info[@"kMRMediaRemoteNowPlayingInfoRepeatMode"]),
+                    @"defaultRate": orNull(info[@"kMRMediaRemoteNowPlayingInfoDefaultPlaybackRate"]),
+                    @"liked": orNull(info[@"kMRMediaRemoteNowPlayingInfoIsLiked"] ?: info[@"kMRMediaRemoteNowPlayingInfoIsInWishList"]),
+                    @"explicit": orNull(info[@"kMRMediaRemoteNowPlayingInfoIsExplicitTrack"]),
                 });
             };
-            if (!getClient || !clientBundle) { finish(nil); return; }
+            void (^withBundle)(NSString *) = ^(NSString *bundle) {
+                if (!getCommands || !localOrigin || !commandOf) { finish(bundle, @[]); return; }
+                getCommands(localOrigin(), dispatch_get_main_queue(), ^(NSArray *infos) {
+                    NSMutableArray *ids = [NSMutableArray array];
+                    for (id c in infos) {
+                        if (commandEnabled && !commandEnabled(c)) continue;
+                        [ids addObject:@(commandOf(c))];
+                    }
+                    finish(bundle, ids);
+                });
+            };
+            if (!getClient || !clientBundle) { withBundle(nil); return; }
             getClient(dispatch_get_main_queue(), ^(id client) {
                 NSString *bundle = nil;
                 if (client) {
                     bundle = clientParentBundle ? clientParentBundle(client) : nil;
                     if (bundle.length == 0) bundle = clientBundle(client);
                 }
-                finish(bundle);
+                withBundle(bundle);
             });
         });
     });
@@ -107,6 +135,21 @@ static void runCommand(NSString *line) {
     else if ([cmd isEqualToString:@"next"]) sendCommand(4, nil);
     else if ([cmd isEqualToString:@"previous"]) sendCommand(5, nil);
     else if ([cmd isEqualToString:@"seek"] && parts.count > 1 && setElapsed) setElapsed(parts[1].doubleValue);
+    // Generic MRMediaRemoteCommand: 6 advance shuffle, 7 advance repeat, 21 like, 22 dislike…
+    else if ([cmd isEqualToString:@"cmd"] && parts.count > 1) sendCommand(parts[1].intValue, nil);
+    // 26 ChangeShuffleMode / 25 ChangeRepeatMode with a target mode (1 off, 3 songs/all, 2 one).
+    else if ([cmd isEqualToString:@"shufflemode"] && parts.count > 1)
+        sendCommand(26, @{@"kMRMediaRemoteOptionShuffleMode": @(parts[1].intValue)});
+    else if ([cmd isEqualToString:@"repeatmode"] && parts.count > 1)
+        sendCommand(25, @{@"kMRMediaRemoteOptionRepeatMode": @(parts[1].intValue)});
+    // 19 ChangePlaybackRate with the rate option.
+    else if ([cmd isEqualToString:@"rate"] && parts.count > 1)
+        sendCommand(19, @{@"kMRMediaRemoteOptionPlaybackRate": @(parts[1].floatValue)});
+    // 17 SkipForward / 18 SkipBackward with the interval option (podcasts).
+    else if ([cmd isEqualToString:@"skip"] && parts.count > 1) {
+        double v = parts[1].doubleValue;
+        sendCommand(v >= 0 ? 17 : 18, @{@"kMRMediaRemoteOptionSkipInterval": @(fabs(v))});
+    }
     else if ([cmd isEqualToString:@"refresh"]) scheduleRefresh();
 }
 
@@ -130,7 +173,7 @@ static void readCommands(void) {
     });
     dispatch_resume(src);
     // Keep the source alive for the life of the process.
-    static dispatch_source_t keep;
+    static dispatch_source_t keep __attribute__((unused));
     keep = src;
 }
 
@@ -147,6 +190,10 @@ void zenith_nowplaying_stream(void *interpreter, void *cv) {
     getClient = mr ? (MRGetClientFn)dlsym(mr, "MRMediaRemoteGetNowPlayingClient") : NULL;
     clientBundle = mr ? (MRClientStringFn)dlsym(mr, "MRNowPlayingClientGetBundleIdentifier") : NULL;
     clientParentBundle = mr ? (MRClientStringFn)dlsym(mr, "MRNowPlayingClientGetParentAppBundleIdentifier") : NULL;
+    localOrigin = mr ? (MRLocalOriginFn)dlsym(mr, "MRMediaRemoteGetLocalOrigin") : NULL;
+    getCommands = mr ? (MRGetCommandsFn)dlsym(mr, "MRMediaRemoteGetSupportedCommandsForOrigin") : NULL;
+    commandOf = mr ? (MRCommandInfoIntFn)dlsym(mr, "MRMediaRemoteCommandInfoGetCommand") : NULL;
+    commandEnabled = mr ? (MRCommandInfoIntFn)dlsym(mr, "MRMediaRemoteCommandInfoGetEnabled") : NULL;
     if (!reg || !getInfo || !getPlaying || !sendCommand) {
         emit(@{@"type": @"error", @"message": @"MediaRemote symbols missing"});
         exit(2);
@@ -156,7 +203,8 @@ void zenith_nowplaying_stream(void *interpreter, void *cv) {
     for (NSString *name in @[@"kMRMediaRemoteNowPlayingInfoDidChangeNotification",
                              @"kMRMediaRemoteNowPlayingApplicationIsPlayingDidChangeNotification",
                              @"kMRMediaRemoteNowPlayingApplicationDidChangeNotification",
-                             @"kMRMediaRemoteNowPlayingPlaybackQueueChangedNotification"]) {
+                             @"kMRMediaRemoteNowPlayingPlaybackQueueChangedNotification",
+                             @"kMRMediaRemoteSupportedCommandsDidChangeNotification"]) {
         [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
                                                     usingBlock:^(NSNotification *n) { (void)n; scheduleRefresh(); }];
     }

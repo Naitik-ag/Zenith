@@ -26,6 +26,12 @@ public final class ZenithPreferences {
     public var replaceSystemHUDs: Bool { didSet { save(replaceSystemHUDs, "replaceSystemHUDs") } }
     public var nowPlayingEnabled: Bool { didSet { save(nowPlayingEnabled, "nowPlayingEnabled") } }
     public var trackChangePeeks: Bool { didSet { save(trackChangePeeks, "trackChangePeeks") } }
+    /// Hide "(Remastered 2011)", "- Radio Edit" etc. in titles.
+    public var cleanMediaTitles: Bool { didSet { save(cleanMediaTitles, "cleanMediaTitles") } }
+    /// Bars follow the actual sound (Core Audio tap; asks for audio-capture permission).
+    public var liveWaveform: Bool { didSet { save(liveWaveform, "liveWaveform") } }
+    /// Hide the media activity while its own app is in front (you're already looking at it).
+    public var hideMediaWhileSourceActive: Bool { didSet { save(hideMediaWhileSourceActive, "hideMediaWhileSourceActive") } }
     public var batteryEnabled: Bool { didSet { save(batteryEnabled, "batteryEnabled") } }
     public var privacyIndicatorEnabled: Bool { didSet { save(privacyIndicatorEnabled, "privacyIndicatorEnabled") } }
     /// Off until the user turns it on: it triggers the Bluetooth permission prompt (§9).
@@ -35,19 +41,27 @@ public final class ZenithPreferences {
         self.defaults = defaults
         expandTrigger = ExpandTrigger(rawValue: defaults.string(forKey: "expandTrigger") ?? "") ?? .hover
         displayMode = DisplayMode(rawValue: defaults.string(forKey: "displayMode") ?? "") ?? .mainScreen
-        showInFullScreen = defaults.object(forKey: "showInFullScreen") as? Bool ?? false
-        hapticsEnabled = defaults.object(forKey: "hapticsEnabled") as? Bool ?? true
+        showInFullScreen = Self.bool(defaults, "showInFullScreen", false)
+        hapticsEnabled = Self.bool(defaults, "hapticsEnabled", true)
         hoverDelayMs = defaults.object(forKey: "hoverDelayMs") as? Int ?? 30
-        showSideBubbles = defaults.object(forKey: "showSideBubbles") as? Bool ?? true
-        isPaused = defaults.object(forKey: "isPaused") as? Bool ?? false
-        pinnedSpace = defaults.object(forKey: "pinnedSpace") as? Bool ?? false
-        replaceSystemHUDs = defaults.object(forKey: "replaceSystemHUDs") as? Bool ?? true
-        nowPlayingEnabled = defaults.object(forKey: "nowPlayingEnabled") as? Bool ?? true
-        trackChangePeeks = defaults.object(forKey: "trackChangePeeks") as? Bool ?? true
-        batteryEnabled = defaults.object(forKey: "batteryEnabled") as? Bool ?? true
-        privacyIndicatorEnabled = defaults.object(forKey: "privacyIndicatorEnabled") as? Bool ?? true
-        bluetoothDevicesEnabled = defaults.object(forKey: "bluetoothDevicesEnabled") as? Bool ?? false
+        showSideBubbles = Self.bool(defaults, "showSideBubbles", true)
+        isPaused = Self.bool(defaults, "isPaused", false)
+        pinnedSpace = Self.bool(defaults, "pinnedSpace", false)
+        replaceSystemHUDs = Self.bool(defaults, "replaceSystemHUDs", true)
+        nowPlayingEnabled = Self.bool(defaults, "nowPlayingEnabled", true)
+        trackChangePeeks = Self.bool(defaults, "trackChangePeeks", true)
+        cleanMediaTitles = Self.bool(defaults, "cleanMediaTitles", true)
+        liveWaveform = Self.bool(defaults, "liveWaveform", false)
+        hideMediaWhileSourceActive = Self.bool(defaults, "hideMediaWhileSourceActive", false)
+        batteryEnabled = Self.bool(defaults, "batteryEnabled", true)
+        privacyIndicatorEnabled = Self.bool(defaults, "privacyIndicatorEnabled", true)
+        bluetoothDevicesEnabled = Self.bool(defaults, "bluetoothDevicesEnabled", false)
     }
 
     private func save(_ value: Any, _ key: String) { defaults.set(value, forKey: key) }
+
+    /// `bool(forKey:)` also accepts "YES"/"1" strings (launch arguments, `defaults write -string`).
+    private static func bool(_ d: UserDefaults, _ key: String, _ fallback: Bool) -> Bool {
+        d.object(forKey: key) == nil ? fallback : d.bool(forKey: key)
+    }
 }

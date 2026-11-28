@@ -33,6 +33,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let defaults = UserDefaults.standard
         coordinator.menuProvider = { [weak self] in self?.makeMenu() ?? NSMenu() }
         coordinator.onOpenSettings = { [weak self] in self?.showSettings() }
+        coordinator.onStateChange = { [weak self] state in
+            if state == .expanded { self?.pulse.panelOpened() }
+        }
         coordinator.start()
         if !defaults.bool(forKey: "ZenithNoProviders") { pulse.start() } // isolates the bare surface in measurements
         coordinator.setShowsOutline(defaults.bool(forKey: "ZenithOutline"))
@@ -120,6 +123,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func makeMenu() -> NSMenu {
         let menu = NSMenu()
         let prefs = coordinator.preferences
+        let media = pulse.mediaMenuItems()
+        if !media.isEmpty {
+            media.forEach(menu.addItem)
+            menu.addItem(.separator())
+        }
         menu.addItem(ClosureMenuItem("Toggle Island", key: " ", modifiers: [.control, .option]) { [weak self] in
             self?.coordinator.toggleFromKeyboard()
         })
@@ -185,7 +193,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let pulse = self.pulse
             let status = PulseStatus(
                 hudActive: { !pulse.hudNeedsAccessibility },
-                requestAccessibility: { pulse.requestAccessibility() }
+                requestAccessibility: { pulse.requestAccessibility() },
+                waveformDenied: { pulse.waveformDenied }
             )
             let controller = NSHostingController(rootView: SettingsView(prefs: coordinator.preferences, version: version, pulse: status))
             controller.sizingOptions = [.preferredContentSize]

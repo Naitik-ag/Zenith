@@ -90,9 +90,18 @@ public struct MediaState: Sendable, Equatable {
     public var bundleID: String?
     /// False when the source can't be controlled (fallback path without Automation permission).
     public var canControl: Bool
+    /// What the player supports beyond play/pause (from its MediaRemote command list).
+    public var capabilities: MediaCapabilities
+    /// Player-published state, where it publishes it (Apple Music does; Spotify doesn't).
+    public var shuffleOn: Bool?
+    public var repeatMode: RepeatMode?
+    public var liked: Bool?
+    public var isExplicit: Bool
 
     public init(isPlaying: Bool, duration: TimeInterval? = nil, elapsed: TimeInterval? = nil, elapsedAt: Date = .now,
-                rate: Double = 1, bundleID: String? = nil, canControl: Bool = true) {
+                rate: Double = 1, bundleID: String? = nil, canControl: Bool = true,
+                capabilities: MediaCapabilities = [.nextPrevious, .seek], shuffleOn: Bool? = nil, repeatMode: RepeatMode? = nil,
+                liked: Bool? = nil, isExplicit: Bool = false) {
         self.isPlaying = isPlaying
         self.duration = duration
         self.elapsed = elapsed
@@ -100,6 +109,11 @@ public struct MediaState: Sendable, Equatable {
         self.rate = rate
         self.bundleID = bundleID
         self.canControl = canControl
+        self.capabilities = capabilities
+        self.shuffleOn = shuffleOn
+        self.repeatMode = repeatMode
+        self.liked = liked
+        self.isExplicit = isExplicit
     }
 
     /// Playback position at `date`, clamped to the track.
@@ -109,6 +123,59 @@ public struct MediaState: Sendable, Equatable {
         if isPlaying { p += max(0, date.timeIntervalSince(elapsedAt)) * rate }
         if let duration, duration > 0 { p = min(p, duration) }
         return max(0, p)
+    }
+}
+
+/// Controls a player supports, derived from its MediaRemote command ids (see `init(commands:)`).
+public struct MediaCapabilities: OptionSet, Sendable, Hashable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+
+    public static let nextPrevious = MediaCapabilities(rawValue: 1 << 0)
+    public static let seek = MediaCapabilities(rawValue: 1 << 1)
+    public static let shuffle = MediaCapabilities(rawValue: 1 << 2)
+    public static let `repeat` = MediaCapabilities(rawValue: 1 << 3)
+    public static let like = MediaCapabilities(rawValue: 1 << 4)
+    public static let rate = MediaCapabilities(rawValue: 1 << 5)
+    /// Skip ±15/30 s (podcasts, audiobooks).
+    public static let skipInterval = MediaCapabilities(rawValue: 1 << 6)
+
+    /// MRMediaRemoteCommand ids: 4/5 next/previous, 6/26 shuffle, 7/25 repeat, 17/18 skip
+    /// interval, 19 rate, 21 like, 24 seek to position.
+    public init(commands: [Int]) {
+        var c: MediaCapabilities = []
+        let s = Set(commands)
+        if s.contains(4) || s.contains(5) { c.insert(.nextPrevious) }
+        if s.contains(24) { c.insert(.seek) }
+        if s.contains(6) || s.contains(26) { c.insert(.shuffle) }
+        if s.contains(7) || s.contains(25) { c.insert(.repeat) }
+        if s.contains(21) { c.insert(.like) }
+        if s.contains(19) { c.insert(.rate) }
+        if s.contains(17) || s.contains(18) { c.insert(.skipInterval) }
+        self = c
+    }
+}
+
+public enum RepeatMode: Int, Sendable, Equatable, CaseIterable {
+    case off = 0, one = 1, all = 2
+
+    /// MediaRemote's encoding: 1 off, 2 one, 3 all (0 = unknown).
+    /// MediaRemote's encoding of this mode.
+    public var mediaRemote: Int {
+        switch self {
+        case .off: 1
+        case .one: 2
+        case .all: 3
+        }
+    }
+
+    public init?(mediaRemote v: Int) {
+        switch v {
+        case 1: self = .off
+        case 2: self = .one
+        case 3: self = .all
+        default: return nil
+        }
     }
 }
 

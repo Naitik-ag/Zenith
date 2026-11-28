@@ -166,6 +166,7 @@ struct MediaCard: View {
     let activity: Activity
     let onAction: (MediaAction) -> Void
     static let artSize: CGFloat = 56
+    @State private var hovering = false
 
     var body: some View {
         let media = activity.media ?? MediaState(isPlaying: false)
@@ -173,9 +174,12 @@ struct MediaCard: View {
             HStack(alignment: .center, spacing: IslandTokens.Space.m) {
                 ArtworkView(artwork: activity.artwork, symbol: activity.symbol, size: Self.artSize, radius: 12, tint: activity.tint)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(activity.title)
-                        .font(IslandTokens.Font.peekTitle)
-                        .lineLimit(1)
+                    HStack(spacing: 5) {
+                        Text(activity.title)
+                            .font(IslandTokens.Font.peekTitle)
+                            .lineLimit(1)
+                        if media.isExplicit { ExplicitBadge() }
+                    }
                     if let subtitle = activity.subtitle {
                         Text(subtitle)
                             .font(IslandTokens.Font.body)
@@ -184,6 +188,8 @@ struct MediaCard: View {
                     }
                 }
                 Spacer(minLength: IslandTokens.Space.s)
+                ModeGlyphs(media: media, revealed: hovering, onAction: onAction)
+                    .frame(maxHeight: Self.artSize, alignment: .top)
                 // Grey like Alcove's: the art is the colour in this panel. Static colour, not a dynamic
                 // NSColor, so it can't resolve against a Light-mode appearance.
                 NowPlayingBars(playing: media.isPlaying, color: NSColor(white: 1, alpha: 0.6))
@@ -194,14 +200,61 @@ struct MediaCard: View {
             }
             Spacer(minLength: IslandTokens.Space.s)
             Scrubber(media: media, onSeek: { onAction(.seek($0)) })
-            Transport(isPlaying: media.isPlaying, enabled: media.canControl, bundleID: media.bundleID, onAction: onAction)
+            Transport(media: media, tint: activity.tint, onAction: onAction)
         }
         .frame(maxWidth: .infinity)
+        .onHover { hovering = $0 }
     }
 }
 
 extension NSColor {
     convenience init(_ tint: ActivityTint) { self.init(srgbRed: tint.red, green: tint.green, blue: tint.blue, alpha: 1) }
+}
+
+/// "E" after explicit titles, like Music and Alcove.
+struct ExplicitBadge: View {
+    var body: some View {
+        Image(systemName: "e.square.fill")
+            .font(.system(size: 12))
+            .foregroundStyle(IslandTokens.Color.secondary)
+            .accessibilityLabel("Explicit")
+    }
+}
+
+/// Shuffle / repeat: shown while on, and (dimmed) while the pointer is over the panel, so they
+/// can be found and clicked; the idle panel stays as clean as Alcove's.
+struct ModeGlyphs: View {
+    let media: MediaState
+    let revealed: Bool
+    let onAction: (MediaAction) -> Void
+
+    var body: some View {
+        let caps = media.capabilities
+        HStack(spacing: 0) {
+            if caps.contains(.shuffle), media.shuffleOn == true || revealed {
+                glyph("shuffle", on: media.shuffleOn == true, label: "Shuffle") { onAction(.shuffle) }
+            }
+            if caps.contains(.repeat), (media.repeatMode ?? .off) != .off || revealed {
+                let mode = media.repeatMode ?? .off
+                glyph(mode == .one ? "repeat.1" : "repeat", on: mode != .off, label: "Repeat",
+                      value: mode == .off ? "Off" : (mode == .one ? "One" : "All")) { onAction(.cycleRepeat) }
+            }
+        }
+    }
+
+    private func glyph(_ symbol: String, on: Bool, label: String, value: String? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(on ? IslandTokens.Color.primary : IslandTokens.Color.tertiaryText)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(RowButtonStyle())
+        .disabled(!media.canControl)
+        .accessibilityLabel(label)
+        .accessibilityValue(value ?? (on ? "On" : "Off"))
+    }
 }
 
 /// The playing app's icon (click to bring it forward). Looked up once per bundle id.
@@ -224,7 +277,7 @@ struct SourceAppIcon: View {
             // Keep the slot so play/pause stays centred: a quiet glyph instead of a hole.
             Image(systemName: "music.note")
                 .font(IslandTokens.Glyph.small)
-                .foregroundStyle(IslandTokens.Color.tertiary)
+                .foregroundStyle(Color.white.opacity(0.35))
                 .frame(width: 36, height: 32)
                 .accessibilityHidden(true)
         }
@@ -257,7 +310,7 @@ struct Scrubber: View {
     @State private var hovering = false
 
     private var duration: TimeInterval { media.duration ?? 0 }
-    private var seekable: Bool { duration > 0 && media.canControl }
+    private var seekable: Bool { duration > 0 && media.canControl && media.capabilities.contains(.seek) }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
@@ -275,6 +328,7 @@ struct Scrubber: View {
                     GeometryReader { geo in
                         // Light grey fill like Alcove's: the scrubber is chrome, the art carries the colour.
                         LevelBar(value: fraction, tint: IslandTokens.scrubFill)
+                            .opacity(seekable ? 1 : 0.5)
                             .frame(height: hovering || dragFraction != nil ? 7 : 5)
                             .frame(maxHeight: .infinity)
                             .contentShape(Rectangle())
@@ -293,6 +347,7 @@ struct Scrubber: View {
                             .onHover { hovering = $0 && seekable }
                     }
                     .frame(height: IslandTokens.hitTarget)
+                    .help(seekable ? "" : "This player doesn't support seeking")
                     timeSlot("\u{2212}" + Self.format(max(0, duration - shown)), template: "\u{2212}" + template, alignment: .trailing)
                 } else {
                     // A live stream: a static track and a red LIVE tag, not an empty row.
@@ -311,11 +366,10 @@ struct Scrubber: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Playback position")
             .accessibilityValue(duration > 0 ? "\(Self.spoken(position ?? 0)) of \(Self.spoken(duration))" : "Live")
-            .accessibilityAdjustableAction { dir in
-                guard seekable else { return }
+            .modifier(SeekAdjustable(enabled: seekable) { dir in
                 let step: TimeInterval = dir == .increment ? 10 : -10
                 onSeek(min(max(0, (position ?? 0) + step), duration))
-            }
+            })
         }
     }
 
@@ -334,30 +388,86 @@ struct Scrubber: View {
     }
 }
 
-/// Five controls spread across the panel: source app · previous · play/pause · next · output device.
+/// Five controls spread across the panel. Left slot: ★ favourite where the player supports it,
+/// otherwise the source app. Podcasts get ⟲15 / ⟳30 in place of previous/next. Right: output.
 /// The hovered control gets a dark rounded backdrop (RowButtonStyle).
-struct Transport: View {
-    let isPlaying: Bool
+/// VoiceOver's adjustable action, only when seeking actually works (otherwise it announces
+/// "adjustable" and does nothing).
+struct SeekAdjustable: ViewModifier {
     let enabled: Bool
-    let bundleID: String?
+    let adjust: (AccessibilityAdjustmentDirection) -> Void
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.accessibilityAdjustableAction(adjust)
+        } else {
+            content.accessibilityAddTraits(.isStaticText)
+        }
+    }
+}
+
+struct Transport: View {
+    let media: MediaState
+    var tint: ActivityTint?
     let onAction: (MediaAction) -> Void
+    /// Optimistic favourite: flips on tap, cleared when the player reports back.
+    @State private var likeOverride: Bool?
 
     var body: some View {
+        let enabled = media.canControl
+        let caps = media.capabilities
+        let skipsByInterval = !caps.contains(.nextPrevious) && caps.contains(.skipInterval)
         HStack(spacing: 0) {
-            SourceAppIcon(bundleID: bundleID)
-                .frame(width: 36)
+            Group {
+                if caps.contains(.like) {
+                    let liked = likeOverride ?? (media.liked ?? false)
+                    Button {
+                        likeOverride = !liked
+                        onAction(.like)
+                    } label: {
+                        Image(systemName: liked ? "star.fill" : "star")
+                            .font(IslandTokens.Glyph.transportSkip)
+                            .foregroundStyle(liked ? (tint.map(Color.init) ?? IslandTokens.Color.primary) : IslandTokens.Color.secondary)
+                            .symbolEffect(.bounce, value: liked)
+                            .frame(width: 36, height: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(RowButtonStyle())
+                    .disabled(!enabled)
+                    .help(liked ? "Remove from favourites" : "Add to favourites")
+                    .accessibilityLabel("Favourite")
+                    .accessibilityValue(liked ? "On" : "Off")
+                    .accessibilityAddTraits(liked ? .isSelected : [])
+                } else {
+                    SourceAppIcon(bundleID: media.bundleID)
+                }
+            }
+            .frame(width: 36)
             Spacer(minLength: 0)
-            control("backward.fill", font: IslandTokens.Glyph.transportSkip, label: "Previous track") { onAction(.previous) }
+            if skipsByInterval {
+                control("gobackward.15", font: .system(size: 16, weight: .semibold), label: "Back 15 seconds") { onAction(.skip(-15)) }
+                    .disabled(!enabled)
+            } else {
+                control("backward.fill", font: IslandTokens.Glyph.transportSkip, label: "Previous track") { onAction(.previous) }
+                    .disabled(!enabled || !caps.contains(.nextPrevious))
+            }
+            Spacer(minLength: 0)
+            control(media.isPlaying ? "pause.fill" : "play.fill", font: IslandTokens.Glyph.transportPlay, label: media.isPlaying ? "Pause" : "Play", width: 46) { onAction(.toggle) }
                 .disabled(!enabled)
             Spacer(minLength: 0)
-            control(isPlaying ? "pause.fill" : "play.fill", font: IslandTokens.Glyph.transportPlay, label: isPlaying ? "Pause" : "Play", width: 46) { onAction(.toggle) }
-                .disabled(!enabled)
-            Spacer(minLength: 0)
-            control("forward.fill", font: IslandTokens.Glyph.transportSkip, label: "Next track") { onAction(.next) }
-                .disabled(!enabled)
+            if skipsByInterval {
+                control("goforward.30", font: .system(size: 16, weight: .semibold), label: "Forward 30 seconds") { onAction(.skip(30)) }
+                    .disabled(!enabled)
+            } else {
+                control("forward.fill", font: IslandTokens.Glyph.transportSkip, label: "Next track") { onAction(.next) }
+                    .disabled(!enabled || !caps.contains(.nextPrevious))
+            }
             Spacer(minLength: 0)
             control("airplayaudio", font: IslandTokens.Glyph.transportSkip, label: "Choose audio output", dimmed: true) { onAction(.showOutputs) }
         }
+        // Outer glyph edges line up with the art and the time column.
+        .padding(.horizontal, -9)
+        .onChange(of: media.liked) { likeOverride = nil }
     }
 
     private func control(_ symbol: String, font: Font, label: String, width: CGFloat = 36, dimmed: Bool = false,
