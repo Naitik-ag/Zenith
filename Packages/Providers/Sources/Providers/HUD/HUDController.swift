@@ -29,8 +29,12 @@ public final class HUDController {
 
     public func setEnabled(_ on: Bool, prompt: Bool) {
         isEnabled = on
+        log.info("HUD replacement \(on ? "on" : "off", privacy: .public); Accessibility trusted: \(MediaKeyTap.isTrusted)")
         if on {
-            if !tap.start() {
+            if tap.start() {
+                log.info("Media key tap running")
+            } else {
+                log.info("Media key tap waiting for Accessibility")
                 if prompt { MediaKeyTap.requestTrust() }
                 waitForTrust()
             }
@@ -51,7 +55,10 @@ public final class HUDController {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(300))
                 guard let self, self.isEnabled else { return }
-                if self.tap.start() { self.stopWaiting() }
+                if self.tap.start() {
+                    self.log.info("Accessibility granted; media key tap running")
+                    self.stopWaiting()
+                }
             }
         }
     }
@@ -64,6 +71,7 @@ public final class HUDController {
     // MARK: - Keys
 
     private func handle(_ key: MediaKey, _ mods: NSEvent.ModifierFlags) -> Bool {
+        log.debug("key \(key.code.rawValue) down=\(key.isDown) canShow=\(self.sink?.canShowHUD ?? false)")
         guard let sink, sink.canShowHUD else { return false }
         let fine = mods.contains(.option) && mods.contains(.shift)
         if mods.contains(.option), !fine { return false } // ⌥ + key opens System Settings

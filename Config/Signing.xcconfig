@@ -1,0 +1,15 @@
+// Code signing. Public builds are ad-hoc signed (PLAN.md §11).
+//
+// Developers can sign their local builds with a stable identity so macOS keeps Zenith's
+// Accessibility permission across rebuilds (ad-hoc signatures change on every build and TCC
+// drops the grant). Create a git-ignored Config/Local.xcconfig, for example:
+//
+//   CODE_SIGN_IDENTITY = Zenith Local Development
+//   ZENITH_APP_SIGN_FLAGS = --requirements $(SRCROOT)/Config/Local.requirements
+//
+// and Config/Local.requirements:
+//
+//   designated => identifier "dev.debz.zenith" and certificate leaf = H"<SHA-1 of your certificate>"
+CODE_SIGN_IDENTITY = -
+ZENITH_APP_SIGN_FLAGS =
+#include? "Local.xcconfig"

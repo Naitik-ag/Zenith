@@ -110,7 +110,7 @@ struct LiveActivitiesSettings: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
                             .accessibilityHidden(true)
-                        Text("Needs Accessibility so Zenith can see the media keys. Until then, macOS shows its own pop-up.")
+                        Text("Needs Accessibility so Zenith can see the media keys. Until then, macOS shows its own pop-up. If Zenith is already ticked there, remove it with − and allow it again.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

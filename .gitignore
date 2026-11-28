@@ -17,3 +17,7 @@ Packages/*/Package.resolved
 
 # Local measurement artefacts (numbers are recorded in docs/decisions)
 /perf/
+
+# Local signing identity (see Config/Signing.xcconfig)
+Config/Local.xcconfig
+Config/Local.requirements

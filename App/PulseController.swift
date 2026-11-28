@@ -59,8 +59,14 @@ final class PulseController {
     }
 
     private func apply(launch: Bool) {
-        // Turning HUDs on in Settings shows macOS's Accessibility prompt; launching never does.
-        toggle("hud", prefs.replaceSystemHUDs, on: { [hud] in hud.setEnabled(true, prompt: !launch) }, off: { [hud] in hud.setEnabled(false, prompt: false) })
+        // Turning HUDs on in Settings shows macOS's Accessibility prompt. At launch it's shown once
+        // ever (the feature is on by default, and without the prompt nothing told you it needs
+        // permission); after that the menu bar item and Settings button ask.
+        let askAtLaunch = launch && !UserDefaults.standard.bool(forKey: "askedAccessibilityAtLaunch")
+        toggle("hud", prefs.replaceSystemHUDs, on: { [hud] in
+            if askAtLaunch { UserDefaults.standard.set(true, forKey: "askedAccessibilityAtLaunch") }
+            hud.setEnabled(true, prompt: !launch || askAtLaunch)
+        }, off: { [hud] in hud.setEnabled(false, prompt: false) })
         nowPlaying.peeksOnTrackChange = prefs.trackChangePeeks
         toggle("nowPlaying", prefs.nowPlayingEnabled, on: nowPlaying.start, off: nowPlaying.stop)
         toggle("battery", prefs.batteryEnabled, on: battery.start, off: battery.stop)
