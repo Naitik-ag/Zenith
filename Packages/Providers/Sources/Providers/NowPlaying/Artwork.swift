@@ -33,8 +33,10 @@ public enum Artwork {
         return accent(samples: samples)
     }
 
-    /// Pure part of `accent(of:)`: weights each sample by saturation × brightness, then lifts the
-    /// result to HSB brightness ≥ 0.85 and saturation ≥ 0.45, so it has contrast on black.
+    /// Pure part of `accent(of:)`: weights each sample by saturation × brightness, lifts the result
+    /// to HSB brightness ≥ 0.85 and saturation ≥ 0.45, then mixes toward white until it reaches
+    /// 4.5:1 contrast on black (WCAG relative luminance ≥ 0.175). HSB brightness alone isn't
+    /// luminance: a pure blue at V = 0.85 is only about 2:1 on black.
     public static func accent(samples: [(Double, Double, Double)]) -> ActivityTint? {
         var wr = 0.0, wg = 0.0, wb = 0.0, wsum = 0.0
         for (r, g, b) in samples {
@@ -48,9 +50,24 @@ public enum Artwork {
         guard s > 0.12 else { return nil }
         s = max(s, 0.45)
         v = max(v, 0.85)
-        let (r, g, b) = rgb(h, s, v)
+        var (r, g, b) = rgb(h, s, v)
+        var t = 0.0
+        while luminance(r, g, b) < 0.175, t < 1 {
+            t += 0.05
+            let (r0, g0, b0) = rgb(h, s, v)
+            r = r0 + (1 - r0) * t; g = g0 + (1 - g0) * t; b = b0 + (1 - b0) * t
+        }
         return ActivityTint(red: r, green: g, blue: b)
     }
+
+    /// WCAG 2 relative luminance of an sRGB colour.
+    public static func luminance(_ r: Double, _ g: Double, _ b: Double) -> Double {
+        func lin(_ c: Double) -> Double { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+    }
+
+    /// Contrast ratio against pure black (the island).
+    public static func contrastOnBlack(_ t: ActivityTint) -> Double { (luminance(t.red, t.green, t.blue) + 0.05) / 0.05 }
 
     static func hsb(_ r: Double, _ g: Double, _ b: Double) -> (Double, Double, Double) {
         let mx = max(r, g, b), mn = min(r, g, b), d = mx - mn

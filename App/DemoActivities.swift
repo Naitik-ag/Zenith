@@ -26,8 +26,9 @@ final class DemoActivities {
     }
 
     func peekVolume() {
-        coordinator.peek(Activity(id: "demo.volume", priority: .hud, title: "Volume",
-                                  subtitle: "60%", symbol: "speaker.wave.2.fill", progress: 0.6), duration: .milliseconds(1200))
+        let level = LevelState(kind: .volume, value: 0.625)
+        coordinator.showLevel(Activity(id: "hud.level", priority: .hud, title: level.title, subtitle: "63%",
+                                       symbol: level.symbol, progress: level.value, level: level))
     }
 
     func criticalAlert() {

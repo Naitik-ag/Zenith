@@ -8,6 +8,8 @@
 #   2. Compact idle with sample activities, 60 s: same CPU/wakeup budget (static content must cost nothing)
 #   3. Morphing every 700 ms, 30 s: app CPU < 3%
 #   4. Animation Hitches, full cycle at 700 ms and 200 ms (retargets), 15 s each: 0 hitches
+#   5. Now Playing compact (art + live bars) with a test track playing, 60 s: app CPU < 1%,
+#      plus the perl helper's CPU and footprint
 # Close other animating apps first; WindowServer and hitch numbers include everything on screen.
 set -u
 cd "$(dirname "$0")/../.."
@@ -60,6 +62,25 @@ for IV in 700 200; do
   n=$(python3 -I Tools/perf/analyze_hitches.py $OUT/hitches$IV.trace | tee $OUT/hitches$IV.txt | sed -nE 's/^hitches: ([0-9]+).*/\1/p')
   check "Hitches, morph every ${IV} ms (15 s)" "${n:-999}" "==" 0 ""
 done
+echo "== 5. Now Playing compact (live bars)"
+PLAYER=$OUT/np_player
+swiftc -O Tools/perf/nowplaying_player.swift -o $PLAYER 2>/dev/null
+say -o $OUT/np_clip.aiff "Zenith now playing test" >/dev/null 2>&1
+$PLAYER $OUT/np_clip.aiff 100 >/dev/null 2>&1 &
+PP=$!
+P=$(start_app); sleep 5
+H=$(pgrep -f "nowplaying.pl" | head -1)
+a=$(cpu $P); ha=$(cpu $H)
+top -l 2 -s 60 -pid $P -stats pid,cpu,idlew,power > $OUT/nowplaying_top.txt
+b=$(cpu $P); hb=$(cpu $H)
+pct=$(echo "scale=3; ($b - $a) / 60 * 100" | bc)
+hpct=$(echo "scale=3; ($hb - $ha) / 60 * 100" | bc)
+hfp=$(footprint $H 2>/dev/null | sed -nE 's/.*Footprint: ([0-9.]+) (MB|KB).*/\1 \2/p')
+echo "nowplaying: app_cpu_percent=$pct helper_cpu_percent=$hpct helper_footprint=$hfp" | tee $OUT/nowplaying.txt
+check "Now Playing compact app CPU" "$pct" "<" 1 "%"
+check "Now Playing helper CPU" "$hpct" "<" 1 "%"
+kill $PP 2>/dev/null
+
 pkill -x Zenith
 [[ $FAIL == 0 ]] && echo "PERF GATE: PASS" || echo "PERF GATE: FAIL"
 exit $FAIL

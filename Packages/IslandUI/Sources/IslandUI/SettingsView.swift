@@ -2,20 +2,35 @@ import AppKit
 import IslandCore
 import SwiftUI
 
-/// The Settings window shell (PLAN.md §3.6): General · Appearance · About.
+/// Live state the Settings window shows but doesn't own (permission status lives in the app).
+public struct PulseStatus {
+    public var hudActive: @MainActor () -> Bool
+    public var requestAccessibility: @MainActor () -> Void
+
+    public init(hudActive: @escaping @MainActor () -> Bool, requestAccessibility: @escaping @MainActor () -> Void) {
+        self.hudActive = hudActive
+        self.requestAccessibility = requestAccessibility
+    }
+}
+
+/// The Settings window (PLAN.md §3.6): General · Live Activities · Appearance · About.
 public struct SettingsView: View {
     @Bindable var prefs: ZenithPreferences
     let version: String
+    let pulse: PulseStatus?
 
-    public init(prefs: ZenithPreferences, version: String) {
+    public init(prefs: ZenithPreferences, version: String, pulse: PulseStatus? = nil) {
         self.prefs = prefs
         self.version = version
+        self.pulse = pulse
     }
 
     public var body: some View {
         TabView {
             GeneralSettings(prefs: prefs)
                 .tabItem { Label("General", systemImage: "gearshape") }
+            LiveActivitiesSettings(prefs: prefs, status: pulse)
+                .tabItem { Label("Live Activities", systemImage: "waveform") }
             AppearanceSettings(prefs: prefs)
                 .tabItem { Label("Appearance", systemImage: "paintpalette") }
             AboutSettings(version: version)
@@ -76,6 +91,76 @@ struct GeneralSettings: View {
         .formStyle(.grouped)
         .scrollDisabled(true)
     }
+}
+
+struct LiveActivitiesSettings: View {
+    @Bindable var prefs: ZenithPreferences
+    let status: PulseStatus?
+    @State private var hudActive = true
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle(isOn: $prefs.replaceSystemHUDs) {
+                    Text("Replace the volume and brightness pop-ups")
+                    Text("Volume, display and keyboard-light keys show their level in the island instead of macOS's corner pop-up.")
+                }
+                if prefs.replaceSystemHUDs, !hudActive {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .accessibilityHidden(true)
+                        Text("Needs Accessibility so Zenith can see the media keys. Until then, macOS shows its own pop-up.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        Button("Open Accessibility Settings…") { status?.requestAccessibility() }
+                    }
+                }
+            } footer: {
+                Text("Hold ⌥⇧ while pressing a key for quarter steps. ⌥ alone still opens Sound or Displays settings.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Now Playing") {
+                Toggle(isOn: $prefs.nowPlayingEnabled) {
+                    Text("Show what's playing")
+                    Text("Album art and live bars beside the camera; controls and a scrubber when you open the island.")
+                }
+                Toggle("Peek when the track changes", isOn: $prefs.trackChangePeeks)
+                    .disabled(!prefs.nowPlayingEnabled)
+            }
+
+            Section("System") {
+                Toggle(isOn: $prefs.batteryEnabled) {
+                    Text("Battery and charging")
+                    Text("Plugging in, unplugging, fully charged, low battery and Low Power Mode.")
+                }
+                Toggle(isOn: $prefs.privacyIndicatorEnabled) {
+                    Text("Camera and microphone in use")
+                    Text("A green or orange glyph beside the camera while an app records.")
+                }
+                Toggle(isOn: $prefs.bluetoothDevicesEnabled) {
+                    Text("AirPods and headphones")
+                    Text("Connections with battery levels. macOS asks for Bluetooth access the first time.")
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .scrollDisabled(true)
+        .onAppear(perform: refresh)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+        .onChange(of: prefs.replaceSystemHUDs) {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(400))
+                refresh()
+            }
+        }
+    }
+
+    private func refresh() { hudActive = status?.hudActive() ?? true }
 }
 
 struct AppearanceSettings: View {
@@ -164,12 +249,18 @@ struct IslandPreview: View {
                 if let wave = ctx.resolveSymbol(id: 0) { ctx.draw(wave, at: leftEar) }
                 if let time = ctx.resolveSymbol(id: 1) { ctx.draw(time, at: rightEar) }
             } symbols: {
-                Image(systemName: "music.note").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white).tag(0)
-                Text("3:41").font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit()).foregroundStyle(.white).tag(1)
+                RoundedRectangle(cornerRadius: 3.5, style: .continuous).fill(Color.accentColor).frame(width: 14, height: 14).tag(0)
+                HStack(spacing: 1.5) {
+                    ForEach([0.5, 0.9, 0.65, 0.35], id: \.self) { h in
+                        Capsule().fill(Color.accentColor).frame(width: 2, height: 11 * h)
+                    }
+                }
+                .frame(height: 11)
+                .tag(1)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .accessibilityElement()
-        .accessibilityLabel("Preview of the island showing a live activity")
+        .accessibilityLabel("Preview of the island playing music")
     }
 }

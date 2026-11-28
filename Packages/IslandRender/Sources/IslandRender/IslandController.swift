@@ -15,6 +15,7 @@ public protocol ScreenIslandDelegate: AnyObject {
     func island(_ island: ScreenIsland, pointerInside: Bool)
     func islandMenu(_ island: ScreenIsland) -> NSMenu
     func islandOpenSettings(_ island: ScreenIsland)
+    func island(_ island: ScreenIsland, media action: MediaAction)
 }
 
 /// One island on one display: the sensor and stage windows, the surface, input handling and the
@@ -76,6 +77,10 @@ public final class ScreenIsland {
             guard let self else { return }
             self.delegate?.island(self, focus: id)
         }
+        content.model.onMedia = { [weak self] action in
+            guard let self else { return }
+            self.delegate?.island(self, media: action)
+        }
         wireInput()
         refreshPillPlacement()
         updateSensorFrame()
@@ -136,6 +141,7 @@ public final class ScreenIsland {
     /// New arbiter output: update ears, bubbles and panel, and settle into the right rest state.
     public func activitiesChanged(_ result: ArbiterResult, showBubbles: Bool) {
         content.model.activities = result
+        updatePanelSize(for: result, animated: machine.state == .expanded)
         let visible = machine.state == .compact && !layout.notch.hidesAtRest
         surface.setCompactContent(result.primary, visible: visible)
         surface.setBubbles(result.bubbles, visible: visible && showBubbles)
@@ -153,10 +159,38 @@ public final class ScreenIsland {
         }
         NSAccessibility.post(element: sensor.sensorView, notification: .announcementRequested,
                              userInfo: [.announcement: [activity.title, activity.subtitle].compactMap { $0 }.joined(separator: ", "),
-                                        .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+                                        // Level HUDs repeat fast: high priority interrupts the previous announcement instead of queueing.
+                                        .priority: (activity.level != nil ? NSAccessibilityPriorityLevel.high : .medium).rawValue])
     }
 
     public func endPeek() { apply(machine.handle(.peekEnded)) }
+
+    public var isSuppressed: Bool { suppressed }
+
+    /// The panel is sized to what it shows (media player, a card, an empty line), not a fixed slab.
+    private func updatePanelSize(for result: ArbiterResult, animated: Bool) {
+        let size = IslandContentView.panelSize(for: result, notchHeight: layout.notch.height)
+        guard size != layout.panelSize else { return }
+        layout.panelSize = size
+        surface.setPanel(layout: layout)
+        content.setPanel(layout: layout)
+        guard animated else { return }
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        surface.morph(to: .expanded, token: MotionTokens.islandExpand, reduceMotion: reduce)
+        content.resize(to: surface.spec(for: .expanded), token: MotionTokens.islandExpand, reduceMotion: reduce)
+    }
+
+    /// A level HUD while the panel is open: a slim row inside the panel, so the island doesn't morph.
+    public func showInlineLevel(_ activity: Activity) {
+        content.model.inlineLevel = activity
+        inlineLevelTask?.cancel()
+        inlineLevelTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard !Task.isCancelled else { return }
+            self?.content.model.inlineLevel = nil
+        }
+    }
+    private var inlineLevelTask: Task<Void, Never>?
     private var peekActivity: Activity?
 
     public var showsOutline: Bool {
@@ -173,7 +207,7 @@ public final class ScreenIsland {
 
     /// Screen geometry changed (resolution, arrangement, menu bar auto-hide).
     public func updateGeometry(screen: NSScreen) {
-        let newLayout = IslandLayout(notch: NotchGeometry.compute(for: ScreenMetrics(screen: screen)))
+        let newLayout = IslandLayout(notch: NotchGeometry.compute(for: ScreenMetrics(screen: screen)), panelSize: layout.panelSize)
         guard newLayout != layout else { return }
         layout = newLayout
         stage.setFrame(Self.stageFrame(for: layout), display: false)
@@ -192,7 +226,7 @@ public final class ScreenIsland {
         if let placed = base.placed(avoiding: ScreenQueries.menuBarObstructions(on: screen)) {
             pillBlocked = false
             if placed != layout.notch {
-                layout = IslandLayout(notch: placed)
+                layout = IslandLayout(notch: placed, panelSize: layout.panelSize)
                 surface.update(layout: layout, state: machine.state)
                 content.update(layout: layout)
             }
@@ -211,8 +245,9 @@ public final class ScreenIsland {
         if layout.notch.kind == .pill, t.from == .dormant { refreshPillPlacement() }
         if pillBlocked, t.to != .dormant, t.from == .dormant { stage.orderFrontRegardless() }
 
-        surface.morph(to: t.to, token: t.spring, velocity: velocity, reduceMotion: reduce)
         let result = delegate?.arbiterResult ?? .empty
+        if t.to == .expanded { updatePanelSize(for: result, animated: false) }
+        surface.morph(to: t.to, token: t.spring, velocity: velocity, reduceMotion: reduce)
         let compactShown = t.to == .compact && !layout.notch.hidesAtRest
         surface.setCompactContent(result.primary, visible: compactShown)
         surface.setBubbles(result.bubbles, visible: compactShown && (delegate?.preferences.showSideBubbles ?? true))
@@ -230,8 +265,8 @@ public final class ScreenIsland {
 
         if t.to == .expanded || t.to == .peek {
             installMonitors()
-            updateMouseCapture(at: NSEvent.mouseLocation)
-            setPointerInside(isInsideIsland(NSEvent.mouseLocation))
+            updateMouseCapture(at: Pointer.location)
+            setPointerInside(isInsideIsland(Pointer.location))
         } else {
             removeMonitors()
             cancelCollapse()
@@ -264,7 +299,7 @@ public final class ScreenIsland {
     }
 
     private func recordMove(_ e: NSEvent) {
-        moves.append((e.timestamp, NSEvent.mouseLocation))
+        moves.append((e.timestamp, Pointer.location))
         if moves.count > 6 { moves.removeFirst(moves.count - 6) }
     }
 
@@ -286,7 +321,7 @@ public final class ScreenIsland {
         hoverTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: delay)
             guard let self, !Task.isCancelled else { return }
-            let p = NSEvent.mouseLocation
+            let p = Pointer.location
             let overSensor = self.sensor.frame.contains(p) || (self.ears.isVisible && self.ears.frame.contains(p))
             guard overSensor || (self.machine.state == .peek && self.isInsideIsland(p)) else { return }
             if self.pointerSpeed() > Self.hoverMaxSpeed {
@@ -316,15 +351,15 @@ public final class ScreenIsland {
         guard monitors.isEmpty else { return }
         let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
         if let m = NSEvent.addGlobalMonitorForEvents(matching: moves, handler: { [weak self] _ in
-            MainActor.assumeIsolated { self?.pointerMoved(to: NSEvent.mouseLocation) }
+            MainActor.assumeIsolated { self?.pointerMoved(to: Pointer.location) }
         }) { monitors.append(m) }
         if let m = NSEvent.addLocalMonitorForEvents(matching: moves, handler: { [weak self] e in
-            MainActor.assumeIsolated { self?.pointerMoved(to: NSEvent.mouseLocation) }
+            MainActor.assumeIsolated { self?.pointerMoved(to: Pointer.location) }
             return e
         }) { monitors.append(m) }
         if let m = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, !self.isInsideIsland(NSEvent.mouseLocation) else { return }
+                guard let self, !self.isInsideIsland(Pointer.location) else { return }
                 self.apply(self.machine.handle(.clickOutside))
             }
         }) { monitors.append(m) }
@@ -352,7 +387,7 @@ public final class ScreenIsland {
                 try? await Task.sleep(for: Self.collapseGrace)
                 guard let self, !Task.isCancelled else { return }
                 self.collapseTask = nil
-                if !self.isInsideIsland(NSEvent.mouseLocation) { self.apply(self.machine.handle(.pointerLeft)) }
+                if !self.isInsideIsland(Pointer.location) { self.apply(self.machine.handle(.pointerLeft)) }
             }
         }
     }

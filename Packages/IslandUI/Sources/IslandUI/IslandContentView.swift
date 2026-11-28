@@ -15,8 +15,11 @@ public final class IslandContentModel {
 
     public var mode: Mode = .hidden
     public var activities: ArbiterResult = .empty
+    /// A volume/brightness change while the panel is open (shown in the camera row, no morph).
+    public var inlineLevel: Activity?
     @ObservationIgnored public var onOpenSettings: () -> Void = {}
     @ObservationIgnored public var onFocus: (String) -> Void = { _ in }
+    @ObservationIgnored public var onMedia: (MediaAction) -> Void = { _ in }
 
     public init() {}
 }
@@ -26,6 +29,7 @@ public struct IslandContentMetrics: Equatable, Sendable {
     public var notchHeight: CGFloat
     public var notchWidth: CGFloat
     public var peekSize: CGSize
+    /// The panel's current (content-sized) size.
     public var expandedSize: CGSize
 
     public init(notchHeight: CGFloat, notchWidth: CGFloat, peekSize: CGSize, expandedSize: CGSize) {
@@ -36,6 +40,12 @@ public struct IslandContentMetrics: Equatable, Sendable {
     }
 }
 
+/// Transport actions from the media panel (IslandUI can't see the provider, so the app maps these).
+public enum MediaAction: Sendable, Equatable {
+    case toggle, next, previous
+    case seek(TimeInterval)
+}
+
 public struct IslandContentView: View {
     let model: IslandContentModel
     let metrics: IslandContentMetrics
@@ -43,6 +53,15 @@ public struct IslandContentView: View {
     public init(model: IslandContentModel, metrics: IslandContentMetrics) {
         self.model = model
         self.metrics = metrics
+    }
+
+    /// Panel sizes (below the camera row): as small as the content allows (PLAN.md §5, "minimal").
+    public static func panelSize(for result: ArbiterResult, notchHeight h: CGFloat) -> CGSize {
+        let others = !(result.bubbles.isEmpty && result.waiting.isEmpty)
+        let extra: CGFloat = others ? PanelMetrics.othersWidth + IslandTokens.Space.l : 0
+        guard let primary = result.primary else { return CGSize(width: 340, height: h + 48) }
+        if primary.media != nil { return CGSize(width: 452 + extra, height: h + 108) }
+        return CGSize(width: 400 + extra, height: h + 84)
     }
 
     public var body: some View {
@@ -59,31 +78,51 @@ public struct IslandContentView: View {
                     .frame(width: metrics.expandedSize.width, height: metrics.expandedSize.height)
             }
         }
-        .frame(width: metrics.expandedSize.width, height: metrics.expandedSize.height, alignment: .top)
+        // The host spans the largest panel; content sits top-centre at the current size.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(IslandTokens.Color.primary)
         .environment(\.colorScheme, .dark)
     }
 }
 
-/// Peek: one line under the camera — glyph, what happened, the detail that matters.
+enum PanelMetrics {
+    static let inset = IslandTokens.Space.l + 4      // 20: side and bottom padding inside the panel
+    static let othersWidth: CGFloat = 176
+}
+
+/// Peek: one line under the camera. Level HUDs and track changes get their own layouts.
 struct PeekView: View {
+    let activity: Activity
+
+    var body: some View {
+        if let level = activity.level {
+            LevelHUDView(level: level, tint: activity.tint)
+        } else if activity.media != nil {
+            TrackPeekView(activity: activity)
+        } else {
+            AlertPeekView(activity: activity)
+        }
+    }
+}
+
+struct AlertPeekView: View {
     let activity: Activity
 
     var body: some View {
         HStack(spacing: IslandTokens.Space.s) {
             Image(systemName: activity.symbol)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(IslandTokens.Color.accent)
+                .font(IslandTokens.Glyph.peek)
+                .foregroundStyle(activity.tint.map(Color.init) ?? IslandTokens.Color.accent)
+                .contentTransition(.symbolEffect(.replace))
                 .frame(width: 20)
             Text(activity.title)
-                .font(IslandTokens.Font.peek)
+                .font(IslandTokens.Font.peekTitle)
                 .lineLimit(1)
                 .layoutPriority(1)
             Spacer(minLength: IslandTokens.Space.s)
-            // A level shows as a bar; the percentage text is enough when it's already in the detail.
             if let progress = activity.progress, !(activity.subtitle?.hasSuffix("%") ?? false) {
-                ProgressCapsule(value: progress)
-                    .frame(width: 56, height: 5)
+                ProgressCapsule(value: progress, tint: activity.tint)
+                    .frame(width: 48, height: 4)
             }
             if let detail = activity.subtitle {
                 Text(detail)
@@ -92,24 +131,30 @@ struct PeekView: View {
                     .lineLimit(1)
             }
         }
-        .padding(.horizontal, IslandTokens.Space.l + 2)
+        .padding(.horizontal, IslandTokens.Space.l)
         .accessibilityElement(children: .combine)
     }
 }
 
-/// The Expanded panel's Home view (M1). Tabs (Shelf, Clipboard, Today) arrive with their features.
+/// The open panel: camera row (inline level left, settings right), then one content row.
 struct ExpandedPanelView: View {
     let model: IslandContentModel
     let metrics: IslandContentMetrics
 
     var body: some View {
         VStack(spacing: 0) {
-            // The camera row stays pure black; only the right ear carries a control.
-            HStack {
+            // The camera row stays pure black; only the ears carry anything.
+            HStack(spacing: 0) {
+                if let level = model.inlineLevel?.level {
+                    InlineLevelView(level: level, tint: model.inlineLevel?.tint)
+                        .frame(width: max(0, (metrics.expandedSize.width - metrics.notchWidth) / 2 - PanelMetrics.inset - IslandTokens.Space.s))
+                        .padding(.leading, PanelMetrics.inset)
+                        .transition(.opacity)
+                }
                 Spacer()
                 Button(action: model.onOpenSettings) {
                     Image(systemName: "gearshape.fill")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(IslandTokens.Glyph.small)
                         .foregroundStyle(IslandTokens.Color.secondary)
                         .frame(width: IslandTokens.hitTarget, height: IslandTokens.hitTarget)
                         .contentShape(Rectangle())
@@ -119,23 +164,31 @@ struct ExpandedPanelView: View {
                 .padding(.trailing, IslandTokens.Space.m)
             }
             .frame(height: metrics.notchHeight)
+            .animation(.easeOut(duration: 0.15), value: model.inlineLevel == nil)
 
-            Group {
+            HStack(alignment: .center, spacing: IslandTokens.Space.l) {
                 if let primary = model.activities.primary {
-                    HStack(alignment: .center, spacing: IslandTokens.Space.l) {
+                    if primary.media != nil {
+                        MediaCard(activity: primary, onAction: model.onMedia)
+                    } else {
                         PrimaryCard(activity: primary)
-                        let others = model.activities.bubbles + model.activities.waiting
-                        if !others.isEmpty {
-                            OthersList(activities: Array(others.prefix(3)), onFocus: model.onFocus)
-                                .frame(width: 210)
-                        }
+                    }
+                    let others = model.activities.bubbles + model.activities.waiting
+                    if !others.isEmpty {
+                        Rectangle()
+                            .fill(IslandTokens.Color.separator)
+                            .frame(width: 1)
+                            .padding(.vertical, IslandTokens.Space.xs)
+                        OthersList(activities: Array(others.prefix(primary.media != nil ? 3 : 2)), onFocus: model.onFocus)
+                            .frame(width: PanelMetrics.othersWidth)
                     }
                 } else {
                     EmptyHome()
                 }
             }
-            .padding(.horizontal, IslandTokens.Space.xl)
-            .padding(.bottom, IslandTokens.Space.s)
+            .padding(.horizontal, PanelMetrics.inset)
+            .padding(.top, IslandTokens.Space.xs)
+            .padding(.bottom, IslandTokens.Space.l)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
     }
@@ -145,21 +198,20 @@ struct PrimaryCard: View {
     let activity: Activity
 
     var body: some View {
-        HStack(alignment: .center, spacing: IslandTokens.Space.m + 2) {
+        HStack(alignment: .center, spacing: IslandTokens.Space.m) {
             ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(IslandTokens.Color.card)
                 Image(systemName: activity.symbol)
-                    .font(.system(size: 24, weight: .semibold))
-                    .foregroundStyle(IslandTokens.Color.accent)
+                    .font(IslandTokens.Glyph.card)
+                    .foregroundStyle(activity.tint.map(Color.init) ?? IslandTokens.Color.accent)
                     .contentTransition(.symbolEffect(.replace))
             }
-            .frame(width: 64, height: 64)
+            .frame(width: 48, height: 48)
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(activity.title)
-                    .font(IslandTokens.Font.title)
-                    .tracking(-0.2)
+                    .font(IslandTokens.Font.peekTitle)
                     .lineLimit(1)
                 if let subtitle = activity.subtitle {
                     Text(subtitle)
@@ -168,12 +220,12 @@ struct PrimaryCard: View {
                         .lineLimit(1)
                 }
                 if let progress = activity.progress {
-                    ProgressCapsule(value: progress)
-                        .frame(height: 5)
-                        .padding(.top, IslandTokens.Space.s)
+                    ProgressCapsule(value: progress, tint: activity.tint)
+                        .frame(height: 4)
+                        .padding(.top, IslandTokens.Space.xs)
                 }
             }
-            Spacer(minLength: IslandTokens.Space.m)
+            Spacer(minLength: IslandTokens.Space.s)
             // The live value is the hero: timers, percentages, durations.
             if let trailing = activity.trailingText {
                 Text(trailing)
@@ -193,20 +245,14 @@ struct OthersList: View {
     let onFocus: (String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("ALSO LIVE")
-                .font(IslandTokens.Font.caption)
-                .tracking(0.6)
-                .foregroundStyle(IslandTokens.Color.secondary)
-                .padding(.leading, IslandTokens.Space.s)
-                .padding(.bottom, IslandTokens.Space.xs)
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(activities) { a in
                 Button { onFocus(a.id) } label: {
                     HStack(spacing: IslandTokens.Space.s) {
                         Image(systemName: a.symbol)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(IslandTokens.Color.secondary)
-                            .frame(width: 18)
+                            .font(IslandTokens.Glyph.small)
+                            .foregroundStyle(a.tint.map(Color.init) ?? IslandTokens.Color.secondary)
+                            .frame(width: 16)
                         Text(a.title)
                             .font(IslandTokens.Font.body)
                             .lineLimit(1)
@@ -229,35 +275,24 @@ struct OthersList: View {
     }
 }
 
+/// Nothing live: one quiet line, not a slab.
 struct EmptyHome: View {
     var body: some View {
-        HStack(spacing: IslandTokens.Space.l) {
+        HStack(spacing: IslandTokens.Space.s) {
             Image(systemName: "sparkles")
-                .font(.system(size: 22, weight: .semibold))
+                .font(IslandTokens.Glyph.small)
                 .foregroundStyle(IslandTokens.Color.secondary)
-                .frame(width: 64, height: 64)
-                .background(IslandTokens.Color.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Nothing live right now")
-                    .font(IslandTokens.Font.title)
-                    .tracking(-0.2)
-                Text("Music, timers, downloads and your own scripts show up here.")
-                    .font(IslandTokens.Font.body)
-                    .foregroundStyle(IslandTokens.Color.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 4) {
-                    KeyCap("⌃")
-                    KeyCap("⌥")
-                    KeyCap("Space")
-                    Text("opens and closes this panel")
-                        .font(IslandTokens.Font.caption)
-                        .foregroundStyle(IslandTokens.Color.secondary)
-                }
-                .padding(.top, IslandTokens.Space.xs)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Control Option Space opens and closes this panel")
+                .accessibilityHidden(true)
+            Text("Nothing live")
+                .font(IslandTokens.Font.body.weight(.semibold))
+            Spacer(minLength: IslandTokens.Space.s)
+            HStack(spacing: 3) {
+                KeyCap("⌃")
+                KeyCap("⌥")
+                KeyCap("Space")
             }
-            Spacer(minLength: 0)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Control Option Space opens and closes this panel")
         }
         .frame(maxHeight: .infinity)
     }
@@ -279,18 +314,10 @@ struct KeyCap: View {
 
 struct ProgressCapsule: View {
     let value: Double
+    var tint: ActivityTint?
 
     var body: some View {
-        Capsule()
-            .fill(IslandTokens.Color.tertiary)
-            .overlay(alignment: .leading) {
-                // Not in a hot path (drawn when the value changes), so GeometryReader is fine here.
-                GeometryReader { geo in
-                    Capsule()
-                        .fill(IslandTokens.Color.accent)
-                        .frame(width: max(geo.size.height, geo.size.width * min(1, max(0, value))))
-                }
-            }
+        LevelBar(value: value, tint: tint ?? nil, fallbackAccent: true)
             .accessibilityValue("\(Int((value * 100).rounded())) percent")
     }
 }
@@ -313,12 +340,13 @@ struct RowButtonStyle: ButtonStyle {
     private struct RowBody: View {
         let configuration: ButtonStyleConfiguration
         @State private var hovering = false
+        @Environment(\.isEnabled) private var isEnabled
 
         var body: some View {
             configuration.label
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.white.opacity(configuration.isPressed ? 0.12 : (hovering ? 0.07 : 0)))
+                        .fill(Color.white.opacity(configuration.isPressed ? 0.12 : (hovering && isEnabled ? 0.07 : 0)))
                 )
                 .scaleEffect(configuration.isPressed ? 0.97 : 1)
                 .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.12), value: configuration.isPressed)

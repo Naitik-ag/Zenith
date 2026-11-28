@@ -8,11 +8,13 @@ import Platform
 /// arbitration, the peek queue, global shortcuts, and the rules for when islands hide.
 /// Everything is event-driven; at rest nothing here runs.
 @MainActor
-public final class IslandCoordinator: ScreenIslandDelegate {
+public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
     public let preferences: ZenithPreferences
     public private(set) var arbiterResult: ArbiterResult = .empty
     public var menuProvider: (() -> NSMenu)?
     public var onOpenSettings: (() -> Void)?
+    /// Transport buttons and the scrubber in the media panel.
+    public var onMediaAction: ((MediaAction) -> Void)?
     public var onStateChange: ((IslandState) -> Void)?
 
     private var islands: [UInt32: ScreenIsland] = [:]
@@ -21,7 +23,7 @@ public final class IslandCoordinator: ScreenIslandDelegate {
     private var dismissed: [String: Date] = [:]
     private var focused: String?
 
-    private var peekQueue: [(Activity, Duration)] = []
+    private var peeks = PeekQueue()
     private var peekTask: Task<Void, Never>?
     private var peekRemaining: Duration = .zero
     private var peekShownAt: ContinuousClock.Instant?
@@ -75,11 +77,28 @@ public final class IslandCoordinator: ScreenIslandDelegate {
         rearbitrate()
     }
 
-    /// Transient HUD/alert (Peek). Auto-dismisses after `duration` (1.2–2.5 s); hover pauses it.
+    /// Transient alert (Peek). Auto-dismisses after `duration` (1.2–2.5 s); hover pauses it.
     public func peek(_ activity: Activity, duration: Duration = .milliseconds(1800)) {
         guard !preferences.isPaused else { return }
-        peekQueue.append((activity, duration))
-        if peekTask == nil { showNextPeek() }
+        handlePeek(peeks.enqueue(.init(activity: activity, duration: duration, isLevel: false)))
+    }
+
+    /// Level HUD (volume, brightness, keyboard). Shown at once and updated in place on repeat
+    /// presses. If the panel is open, the level shows inside it instead of morphing the island.
+    public func showLevel(_ activity: Activity) {
+        if let open = islands.values.first(where: { $0.machine.state == .expanded }) {
+            open.showInlineLevel(activity)
+            return
+        }
+        handlePeek(peeks.enqueue(.init(activity: activity, duration: Self.levelDuration, isLevel: true)))
+    }
+
+    static let levelDuration: Duration = .milliseconds(1500)
+
+    /// HUDs are visible unless Zenith is paused, hidden for a while, or hidden by a full-screen app.
+    public var canShowHUD: Bool {
+        guard !preferences.isPaused, hiddenUntil == nil, !islands.isEmpty else { return false }
+        return islands.values.contains { !$0.isSuppressed }
     }
 
     private func rearbitrate() {
@@ -87,12 +106,15 @@ public final class IslandCoordinator: ScreenIslandDelegate {
         for island in islands.values { island.activitiesChanged(arbiterResult, showBubbles: preferences.showSideBubbles) }
     }
 
-    private func showNextPeek() {
-        guard !peekQueue.isEmpty else { peekTask = nil; return }
-        let (activity, duration) = peekQueue.removeFirst()
-        for island in visibleIslands { island.showPeek(activity) }
-        peekRemaining = duration
-        startPeekTimer()
+    private func handlePeek(_ action: PeekQueue.Action) {
+        switch action {
+        case .none:
+            break
+        case .show(let e), .update(let e):
+            for island in visibleIslands { island.showPeek(e.activity) }
+            peekRemaining = e.duration
+            if !peekHovered { startPeekTimer() }
+        }
     }
 
     private func startPeekTimer() {
@@ -102,11 +124,13 @@ public final class IslandCoordinator: ScreenIslandDelegate {
         peekTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: remaining)
             guard let self, !Task.isCancelled else { return }
-            for island in self.islands.values { island.endPeek() }
             self.peekTask = nil
-            if !self.peekQueue.isEmpty {
+            let next = self.peeks.finish()
+            for island in self.islands.values { island.endPeek() }
+            if let next {
                 try? await Task.sleep(for: .milliseconds(250))
-                self.showNextPeek()
+                guard self.peeks.current == next else { return }
+                self.handlePeek(.show(next))
             }
         }
     }
@@ -117,7 +141,7 @@ public final class IslandCoordinator: ScreenIslandDelegate {
         if t.to == .expanded { keyboardSession = t.origin == .keyboard }
         if t.to != .expanded { keyboardSession = false; pointerInExpanded = false }
         updateEscapeKey()
-        if t.from == .peek, t.to == .expanded { peekTask?.cancel(); peekTask = nil; peekQueue.removeAll() }
+        if t.from == .peek, t.to == .expanded { peekTask?.cancel(); peekTask = nil; peeks.clear(); peekHovered = false }
         onStateChange?(t.to)
     }
 
@@ -169,7 +193,7 @@ public final class IslandCoordinator: ScreenIslandDelegate {
             pointerInExpanded = pointerInside
             updateEscapeKey()
         }
-        guard island.machine.state == .peek, peekTask != nil || peekHovered else { return }
+        guard island.machine.state == .peek, peeks.current != nil else { return }
         if pointerInside, !peekHovered {
             peekHovered = true
             if let shown = peekShownAt { peekRemaining = max(.milliseconds(600), peekRemaining - (ContinuousClock.now - shown)) }
@@ -179,6 +203,8 @@ public final class IslandCoordinator: ScreenIslandDelegate {
             startPeekTimer()
         }
     }
+
+    public func island(_ island: ScreenIsland, media action: MediaAction) { onMediaAction?(action) }
 
     public func islandMenu(_ island: ScreenIsland) -> NSMenu { menuProvider?() ?? NSMenu() }
 
@@ -257,7 +283,7 @@ public final class IslandCoordinator: ScreenIslandDelegate {
         case .mainScreen:
             return screens.first.map { [$0] } ?? [] // the screen with the menu bar
         case .followCursor:
-            let p = NSEvent.mouseLocation
+            let p = Pointer.location
             if let id = activeDisplay, let s = screens.first(where: { ScreenMetrics(screen: $0).displayID == id }) { return [s] }
             return [screens.first(where: { $0.frame.contains(p) }) ?? screens.first].compactMap { $0 }
         }
@@ -293,7 +319,7 @@ public final class IslandCoordinator: ScreenIslandDelegate {
 
     /// The island the keyboard shortcut acts on: the one under the pointer, else the main display's.
     private func targetIsland() -> ScreenIsland? {
-        let p = NSEvent.mouseLocation
+        let p = Pointer.location
         if let s = NSScreen.screens.first(where: { $0.frame.contains(p) }), let i = islands[ScreenMetrics(screen: s).displayID] { return i }
         if let s = NSScreen.screens.first, let i = islands[ScreenMetrics(screen: s).displayID] { return i }
         return islands.values.first
@@ -349,7 +375,7 @@ public final class IslandCoordinator: ScreenIslandDelegate {
 
     private func frontmostChanged() {
         if preferences.displayMode == .followCursor {
-            let p = NSEvent.mouseLocation
+            let p = Pointer.location
             if let s = NSScreen.screens.first(where: { $0.frame.contains(p) }) {
                 let id = ScreenMetrics(screen: s).displayID
                 if id != activeDisplay {

@@ -27,8 +27,20 @@ final class ContentHost {
         destroy()
     }
 
+    /// The panel was resized for new content: new metrics, same hosting view (no teardown).
+    func setPanel(layout: IslandLayout) {
+        (metrics, frameInStage) = Self.geometry(for: layout)
+        host?.rootView = IslandContentView(model: model, metrics: metrics)
+    }
+
+    /// Spring the content mask to a resized panel while it's open.
+    func resize(to spec: IslandShapeSpec, token: SpringToken, reduceMotion: Bool) {
+        animateMask(to: spec, token: token, velocity: 0, reduceMotion: reduceMotion)
+    }
+
     private static func geometry(for layout: IslandLayout) -> (IslandContentMetrics, CGRect) {
         let e = layout.spec(for: .expanded)
+        let maxSpec = layout.maxExpandedSpec
         let p = layout.spec(for: .peek)
         let m = IslandContentMetrics(
             notchHeight: layout.notch.height, notchWidth: layout.notch.width,
@@ -36,8 +48,9 @@ final class ContentHost {
             expandedSize: CGSize(width: e.bodyWidth, height: e.height)
         )
         let cx = layout.stageSize.width / 2
-        // Stage view is flipped (y-down), so y = 0 is the top of the screen.
-        return (m, CGRect(x: cx - e.bodyWidth / 2, y: 0, width: e.bodyWidth, height: e.height))
+        // Stage view is flipped (y-down), so y = 0 is the top of the screen. The host spans the largest
+        // panel; content is laid out top-centre inside it at the current panel size.
+        return (m, CGRect(x: cx - maxSpec.bodyWidth / 2, y: 0, width: maxSpec.bodyWidth, height: maxSpec.height))
     }
 
     /// Show `mode`, fading content in 40 ms after the shape starts (content.enter, §8).

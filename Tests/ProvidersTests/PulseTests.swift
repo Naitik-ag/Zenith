@@ -204,6 +204,18 @@ final class NowPlayingTests: XCTestCase {
         XCTAssertNil(Artwork.accent(samples: Array(repeating: (0.5, 0.5, 0.5), count: 50)))
     }
 
+    func testAccentAlwaysReadsOnBlack() {
+        for rgb in [(0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (0.5, 0.0, 0.6), (0.1, 0.2, 0.5), (0.0, 0.5, 0.0)] {
+            let tint = Artwork.accent(samples: Array(repeating: rgb, count: 40))
+            XCTAssertNotNil(tint, "\(rgb)")
+            XCTAssertGreaterThanOrEqual(Artwork.contrastOnBlack(tint!), 4.5, "\(rgb)")
+        }
+        // The hue survives the lift: blue art still gives a blue accent.
+        let blue = Artwork.accent(samples: Array(repeating: (0.0, 0.0, 1.0), count: 40))!
+        XCTAssertGreaterThan(blue.blue, blue.red)
+        XCTAssertGreaterThan(blue.blue, blue.green)
+    }
+
     func testBluetoothSymbols() {
         XCTAssertEqual(BluetoothDeviceProvider.symbol(for: "Debz's AirPods Pro"), "airpodspro")
         XCTAssertEqual(BluetoothDeviceProvider.symbol(for: "AirPods Max"), "airpodsmax")

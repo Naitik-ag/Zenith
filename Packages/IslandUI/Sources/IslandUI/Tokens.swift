@@ -16,8 +16,10 @@ public enum IslandTokens {
     public enum Font {
         public static let compact = SwiftUI.Font.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit()
         /// The live value on the primary card (countdowns, percentages): SF Pro Rounded, tabular.
-        public static let hero = SwiftUI.Font.system(size: 30, weight: .semibold, design: .rounded).monospacedDigit()
+        public static let hero = SwiftUI.Font.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit()
         public static let peek = SwiftUI.Font.system(size: 15, weight: .semibold)
+        /// Titles in peeks and the minimal panel (the 17pt title is too loud at panel heights ≤ 140pt).
+        public static let peekTitle = SwiftUI.Font.system(size: 14, weight: .semibold)
         public static let title = SwiftUI.Font.system(size: 17, weight: .semibold)
         public static let body = SwiftUI.Font.system(size: 13)
         public static let caption = SwiftUI.Font.system(size: 11, weight: .medium)
@@ -29,6 +31,16 @@ public enum IslandTokens {
         public static let m: CGFloat = 12
         public static let l: CGFloat = 16
         public static let xl: CGFloat = 24
+    }
+
+    /// SF Symbol sizes.
+    public enum Glyph {
+        public static let small = SwiftUI.Font.system(size: 12, weight: .semibold)
+        public static let hud = SwiftUI.Font.system(size: 13, weight: .semibold)
+        public static let peek = SwiftUI.Font.system(size: 14, weight: .semibold)
+        public static let card = SwiftUI.Font.system(size: 20, weight: .semibold)
+        public static let transportSkip = SwiftUI.Font.system(size: 14, weight: .semibold)
+        public static let transportPlay = SwiftUI.Font.system(size: 20, weight: .semibold)
     }
 
     /// Minimum hit target in the panel (§10).

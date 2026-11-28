@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
     private lazy var demo = DemoActivities(coordinator: coordinator)
+    private lazy var pulse = PulseController(coordinator: coordinator, prefs: coordinator.preferences)
     #if DEBUG
     private var overlay: DebugOverlay?
     #endif
@@ -33,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         coordinator.menuProvider = { [weak self] in self?.makeMenu() ?? NSMenu() }
         coordinator.onOpenSettings = { [weak self] in self?.showSettings() }
         coordinator.start()
+        if !defaults.bool(forKey: "ZenithNoProviders") { pulse.start() } // isolates the bare surface in measurements
         coordinator.setShowsOutline(defaults.bool(forKey: "ZenithOutline"))
         coordinator.setAllowsCapture(defaults.bool(forKey: "ZenithAllowCapture"))
         installStatusItem()
@@ -40,6 +42,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         overlay = DebugOverlay(coordinator: coordinator)
         if defaults.bool(forKey: "ZenithDebugOverlay") { overlay?.toggle() }
         if defaults.bool(forKey: "ZenithOpenSettings") { showSettings() }
+        // Screenshot helpers: `-ZenithPreviewLevel 0.62` shows a volume HUD, `-ZenithPreviewExpanded YES` opens the panel.
+        if let v = defaults.object(forKey: "ZenithPreviewLevel") as? String, let value = Double(v) {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2))
+                self.coordinator.showLevel(Activity(id: "hud.level", priority: .hud, title: "Volume", subtitle: "\(Int(value * 100))%",
+                                                    symbol: LevelState(kind: .volume, value: value).symbol, progress: value,
+                                                    level: LevelState(kind: .volume, value: value)))
+            }
+        }
+        if defaults.bool(forKey: "ZenithPreviewExpanded") {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2))
+                self.coordinator.toggleFromKeyboard()
+            }
+        }
         #endif
 
         if defaults.bool(forKey: "ZenithDemo") {
@@ -64,6 +81,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        pulse.stopAll() // the helper also exits on its own when its stdin closes
     }
 
     // MARK: - Menu bar extra
@@ -100,6 +121,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(ClosureMenuItem("Show Island Again") { [weak self] in self?.coordinator.unhide() })
         } else {
             menu.addItem(ClosureMenuItem("Hide for 1 Hour") { [weak self] in self?.coordinator.hide(for: .seconds(3600)) })
+        }
+        if pulse.hudNeedsAccessibility {
+            menu.addItem(ClosureMenuItem("Allow Accessibility for Volume & Brightness…") { [weak self] in
+                self?.pulse.requestAccessibility()
+            })
         }
         menu.addItem(.separator())
         let pause = ClosureMenuItem("Pause Live Activities") { prefs.isPaused.toggle() }
@@ -150,7 +176,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func showSettings() {
         if settingsWindow == nil {
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0"
-            let controller = NSHostingController(rootView: SettingsView(prefs: coordinator.preferences, version: version))
+            let pulse = self.pulse
+            let status = PulseStatus(
+                hudActive: { !pulse.hudNeedsAccessibility },
+                requestAccessibility: { pulse.requestAccessibility() }
+            )
+            let controller = NSHostingController(rootView: SettingsView(prefs: coordinator.preferences, version: version, pulse: status))
             controller.sizingOptions = [.preferredContentSize]
             let window = NSWindow(contentViewController: controller)
             window.title = "Zenith Settings"

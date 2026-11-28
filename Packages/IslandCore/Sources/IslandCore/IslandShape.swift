@@ -51,8 +51,8 @@ public struct IslandLayout: Sendable, Equatable {
     /// Width of each compact "ear" either side of the camera for the primary activity.
     public static let compactEarWidth: CGFloat = 40
     public static let compactCornerRadius: CGFloat = 10
-    public static let peekExtraHeight: CGFloat = 26
-    public static let peekMinWidth: CGFloat = 380
+    public static let peekExtraHeight: CGFloat = 24
+    public static let peekMinWidth: CGFloat = 320
     /// Side bubbles (secondary activities): circles just right of the compact island.
     public static let bubbleGap: CGFloat = 6
 
@@ -71,11 +71,17 @@ public struct IslandLayout: Sendable, Equatable {
         return CGPoint(x: x, y: notch.height / 2)
     }
     public static let peekCornerRadius: CGFloat = 14
+    /// The largest the panel can get. The stage window is sized for it once; the panel itself is
+    /// content-sized (`panelSize`) so a media player or an empty state never opens a huge slab.
     public static let expandedSize = CGSize(width: 640, height: 190)
-    public static let expandedCornerRadius: CGFloat = 28
+    public static let expandedCornerRadius: CGFloat = 24
 
-    public init(notch: NotchGeometry) {
+    /// The open panel's size for what it currently shows (clamped to `expandedSize`).
+    public var panelSize: CGSize
+
+    public init(notch: NotchGeometry, panelSize: CGSize = IslandLayout.expandedSize) {
         self.notch = notch
+        self.panelSize = panelSize
     }
 
     public func spec(for state: IslandState) -> IslandShapeSpec {
@@ -102,18 +108,25 @@ public struct IslandLayout: Sendable, Equatable {
                 cornerRadius: Self.peekCornerRadius, shoulderRadius: Self.shoulderRadius
             )
         case .expanded:
+            let size = CGSize(width: min(panelSize.width, Self.expandedSize.width), height: min(panelSize.height, Self.expandedSize.height))
             return IslandShapeSpec(
-                bodyWidth: max(Self.expandedSize.width, compactWidth),
-                height: Self.expandedSize.height,
-                cornerRadius: Self.expandedCornerRadius, shoulderRadius: Self.shoulderRadius
+                bodyWidth: max(size.width, compactWidth),
+                height: max(size.height, h + Self.peekExtraHeight),
+                cornerRadius: min(Self.expandedCornerRadius, (size.height - h) / 2 + 6), shoulderRadius: Self.shoulderRadius
             )
         }
+    }
+
+    /// The panel at its largest; the stage window and the content host are sized from this.
+    public var maxExpandedSpec: IslandShapeSpec {
+        IslandShapeSpec(bodyWidth: max(Self.expandedSize.width, compactWidth), height: Self.expandedSize.height,
+                        cornerRadius: Self.expandedCornerRadius, shoulderRadius: Self.shoulderRadius)
     }
 
     /// The fixed size of the stage window: the largest state plus headroom for spring overshoot
     /// (`island.expand` physically overshoots ≈ 0.5%; we leave 8–12% for flings and the M3 drag bulge) so the window is never resized per frame.
     public var stageSize: CGSize {
-        let e = spec(for: .expanded)
+        let e = maxExpandedSpec
         return CGSize(width: ceil(e.topWidth * 1.08), height: ceil(e.height * 1.12))
     }
 }
