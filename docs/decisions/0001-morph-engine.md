@@ -86,6 +86,13 @@ our path builder. The path maths is cheap; the per-frame commit is what costs.
   in both engines (launch with `-ZenithInitialState expanded`), and so was every transition (benchmark
   driver). Hover → Compact and leave → Dormant (300 ms grace) were verified with the real pointer.
 
+- **From the M0 `ui-reviewer` pass** (fixed in M0: spring durations now cover the critically damped
+  tail, so `island.collapse` no longer snaps its last ~0.8%). Left for M1's state machine:
+  hover intent should go Dormant → Expanded per §4.1 (M0 hovers to Compact so all three states can be
+  exercised); add the §4.2 velocity gate to the 120 ms dwell; Reduce Motion should *crossfade* two
+  shape layers (150 ms), not run a short path morph; give Dormant → Compact its own token rather than
+  borrowing `island.peek`; check the 6pt shoulders against a light menu bar.
+
 ## Reproduce
 
 ```bash

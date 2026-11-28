@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Testing
 @testable import IslandCore
 
@@ -106,6 +107,18 @@ struct MotionTokenTests {
         #expect(t.overshoot > 0.004 && t.overshoot < 0.01)
         #expect(MotionTokens.islandCollapse.overshoot == 0)
         #expect(t.settlingDuration() > 0.4 && t.settlingDuration() < 1.0)
+    }
+
+    @Test func settlingCoversTheCriticallyDampedTail() {
+        // Regression: e^(-ωt) alone ends island.collapse while it is still ~0.8% short (a visible snap).
+        let c = MotionTokens.islandCollapse
+        let omega = 2 * Double.pi / c.response
+        let t = c.settlingDuration()
+        #expect((1 + omega * t) * exp(-omega * t) <= 0.001)
+        #expect(t > 0.45 && t < 0.6)
+        let e = MotionTokens.islandExpand
+        let te = e.settlingDuration()
+        #expect(exp(-e.dampingRatio * (2 * Double.pi / e.response) * te) / sqrt(1 - e.dampingRatio * e.dampingRatio) <= 0.001)
     }
 
     @Test func tokenSelection() {

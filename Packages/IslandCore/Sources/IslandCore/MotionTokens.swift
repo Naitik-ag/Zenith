@@ -16,12 +16,24 @@ public struct SpringToken: Sendable, Equatable {
     public var stiffness: Double { pow(2 * .pi / response, 2) }
     public var damping: Double { 4 * .pi * dampingRatio / response }
 
-    /// Time until the spring is within `epsilon` of its target (the envelope e^(-ζωt) decays).
-    /// Used as the CA animation duration so nothing is cut off and nothing runs longer than needed.
+    /// Time until a spring released from rest stays within `epsilon` of its target. Used as the CA
+    /// animation duration so the tail is never cut off (a cut-off tail shows as a one-frame snap).
+    ///
+    /// Under-damped: the envelope is e^(-ζωt) / √(1-ζ²). Critically damped: the displacement is
+    /// (1+ωt)e^(-ωt), whose polynomial term the simple envelope misses. Both are solved numerically.
     public func settlingDuration(epsilon: Double = 0.001) -> Double {
         let omega = 2 * .pi / response
-        let zeta = min(max(dampingRatio, 0.01), 1)
-        return -log(epsilon) / (zeta * omega)
+        let zeta = max(dampingRatio, 0.01)
+        let envelope: (Double) -> Double
+        if zeta < 1 {
+            let scale = 1 / sqrt(1 - zeta * zeta)
+            envelope = { t in scale * exp(-zeta * omega * t) }
+        } else {
+            envelope = { t in (1 + omega * t) * exp(-omega * t) }
+        }
+        var t = 0.0
+        while envelope(t) > epsilon, t < 10 { t += 0.001 }
+        return t
     }
 
     /// Peak overshoot fraction for an under-damped spring released from rest (0 when ζ ≥ 1).
