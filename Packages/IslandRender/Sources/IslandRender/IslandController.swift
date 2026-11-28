@@ -26,7 +26,11 @@ public final class ScreenIsland {
     public private(set) var machine: IslandStateMachine
     public weak var delegate: ScreenIslandDelegate?
 
+    /// Exactly over the notch (or pill), always present.
     let sensor: SensorPanel
+    /// Covers the compact ears and bubbles; only on screen while Compact. Never resized while
+    /// visible: a window resize during a morph makes the window server drop frames.
+    let ears: SensorPanel
     let stage: StagePanel
     let surface: IslandSurfaceView
     let content: ContentHost
@@ -55,6 +59,7 @@ public final class ScreenIsland {
         machine = IslandStateMachine(expandTrigger: preferences.expandTrigger)
         self.delegate = delegate
         sensor = SensorPanel(frame: layout.notch.rect)
+        ears = SensorPanel(frame: layout.notch.rect)
         stage = StagePanel(frame: Self.stageFrame(for: layout), contains: { _ in false })
         surface = IslandSurfaceView(layout: layout, scale: screen.backingScaleFactor)
         content = ContentHost(container: stage.stageView, layout: layout)
@@ -84,17 +89,20 @@ public final class ScreenIsland {
         stage.orderFrontRegardless()
         sensor.orderFrontRegardless()
         stage.order(.above, relativeTo: sensor.windowNumber)
+        updateSensorFrame()
     }
 
     public func close() {
         removeMonitors()
         hoverTask?.cancel()
         collapseTask?.cancel()
+        sensorTask?.cancel()
+        ears.orderOut(nil)
         sensor.orderOut(nil)
         stage.orderOut(nil)
     }
 
-    var windowNumbers: [Int] { [sensor.windowNumber, stage.windowNumber] }
+    var windowNumbers: [Int] { [sensor.windowNumber, ears.windowNumber, stage.windowNumber] }
 
     // MARK: - External inputs
 
@@ -104,6 +112,7 @@ public final class ScreenIsland {
         suppressed = on
         if on {
             if machine.state != .dormant { apply(machine.handle(.escape)) }
+            ears.orderOut(nil)
             sensor.orderOut(nil)
             stage.orderOut(nil)
         } else {
@@ -114,6 +123,7 @@ public final class ScreenIsland {
     public func setFullScreenBehavior(_ show: Bool) {
         let b = IslandPanel.behavior(showInFullScreen: show)
         sensor.collectionBehavior = b
+        ears.collectionBehavior = b
         stage.collectionBehavior = b
     }
 
@@ -132,7 +142,7 @@ public final class ScreenIsland {
         surface.setCompactContent(result.primary, visible: visible)
         surface.setBubbles(result.bubbles, visible: visible && showBubbles)
         apply(machine.handle(.primaryActivityChanged(present: result.primary != nil)))
-        updateSensorFrame()
+        scheduleSensorUpdate(after: 0)
         updateAccessibility()
     }
 
@@ -160,6 +170,7 @@ public final class ScreenIsland {
         let t: NSWindow.SharingType = on ? .readOnly : .none
         stage.sharingType = t
         sensor.sharingType = t
+        ears.sharingType = t
     }
 
     /// Screen geometry changed (resolution, arrangement, menu bar auto-hide).
@@ -227,22 +238,25 @@ public final class ScreenIsland {
             stage.ignoresMouseEvents = true
             hoverTask?.cancel()
         }
-        updateSensorFrame()
+        // Resizing a window mid-morph makes the window server drop frames (M1 measurement), so the
+        // sensor follows the shape only once the spring has settled.
+        scheduleSensorUpdate(after: t.spring.settlingDuration())
         updateAccessibility()
-        if t.to == .dormant, pillBlocked { stage.orderOut(nil); sensor.orderOut(nil) }
+        if t.to == .dormant, pillBlocked { stage.orderOut(nil); sensor.orderOut(nil); ears.orderOut(nil) }
         delegate?.island(self, didTransition: t)
     }
 
     // MARK: - Pointer
 
     private func wireInput() {
-        let sv = sensor.sensorView
-        sv.onEnter = { [weak self] e in self?.pointerEnteredSensor(e) }
-        sv.onMove = { [weak self] e in self?.recordMove(e) }
-        sv.onExit = { [weak self] in self?.pointerExitedSensor() }
-        sv.onMouseDown = { [weak self] in self?.pressed() }
-        sv.onRightMouseDown = { [weak self] e in self?.showMenu(e, in: sv) }
-        sv.onScroll = { [weak self] e in self?.scroll(e) }
+        for sv in [sensor.sensorView, ears.sensorView] {
+            sv.onEnter = { [weak self] e in self?.pointerEnteredSensor(e) }
+            sv.onMove = { [weak self] e in self?.recordMove(e) }
+            sv.onExit = { [weak self] in self?.pointerExitedSensor() }
+            sv.onMouseDown = { [weak self] in self?.pressed() }
+            sv.onRightMouseDown = { [weak self, unowned sv] e in self?.showMenu(e, in: sv) }
+            sv.onScroll = { [weak self] e in self?.scroll(e) }
+        }
         let st = stage.stageView
         st.onMouseDown = { [weak self] in self?.pressed() }
         st.onRightMouseDown = { [weak self] e in self?.showMenu(e, in: st) }
@@ -273,7 +287,8 @@ public final class ScreenIsland {
             try? await Task.sleep(for: delay)
             guard let self, !Task.isCancelled else { return }
             let p = NSEvent.mouseLocation
-            guard self.sensor.frame.contains(p) || (self.machine.state == .peek && self.isInsideIsland(p)) else { return }
+            let overSensor = self.sensor.frame.contains(p) || (self.ears.isVisible && self.ears.frame.contains(p))
+            guard overSensor || (self.machine.state == .peek && self.isInsideIsland(p)) else { return }
             if self.pointerSpeed() > Self.hoverMaxSpeed {
                 self.scheduleHoverCheck(after: .milliseconds(60))
             } else {
@@ -546,21 +561,45 @@ public final class ScreenIsland {
         return stageContains(CGPoint(x: p.x - f.minX, y: f.maxY - p.y))
     }
 
-    /// At rest the sensor covers exactly what's drawn: the notch when Dormant, the island and its
-    /// bubbles when Compact. Nothing beside it in the menu bar is ever blocked.
-    private func updateSensorFrame() {
-        var r = layout.notch.rect
-        if machine.state == .compact || machine.restState == .compact && machine.state != .dormant {
-            let s = surface.spec(for: .compact)
-            r = CGRect(x: layout.notch.midX - s.topWidth / 2, y: r.minY, width: s.topWidth, height: r.height)
-            let bubbles = delegate?.arbiterResult.bubbles.count ?? 0
-            if bubbles > 0, delegate?.preferences.showSideBubbles ?? true {
-                let d = layout.bubbleDiameter
-                r.size.width += CGFloat(min(bubbles, 2)) * (d + IslandLayout.bubbleGap) + IslandLayout.bubbleGap
+    private var sensorTask: Task<Void, Never>?
+
+    private func scheduleSensorUpdate(after seconds: Double) {
+        sensorTask?.cancel()
+        sensorTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(Int(seconds * 1000) + 20))
+            guard let self, !Task.isCancelled else { return }
+            if self.surface.isMoving {
+                self.scheduleSensorUpdate(after: 0.1)
+            } else {
+                self.updateSensorFrame()
             }
         }
-        r = r.pixelAligned(scale: stage.backingScaleFactor)
-        if sensor.frame != r { sensor.setFrame(r, display: false) }
+    }
+
+    /// At rest the sensors cover exactly what's drawn: the notch when Dormant, plus the ears and
+    /// bubbles when Compact. Nothing beside them in the menu bar is ever blocked. Called only once
+    /// the shape has settled, and the ears window is only resized while it's off screen.
+    private func updateSensorFrame() {
+        let scale = stage.backingScaleFactor
+        let notch = layout.notch.rect.pixelAligned(scale: scale)
+        if sensor.frame != notch { sensor.setFrame(notch, display: false) }
+
+        guard machine.state == .compact, !suppressed else {
+            if ears.isVisible { ears.orderOut(nil) }
+            return
+        }
+        let s = surface.spec(for: .compact)
+        var r = CGRect(x: layout.notch.midX - s.topWidth / 2, y: notch.minY, width: s.topWidth, height: notch.height)
+        let bubbles = delegate?.arbiterResult.bubbles.count ?? 0
+        if bubbles > 0, delegate?.preferences.showSideBubbles ?? true {
+            r.size.width += CGFloat(min(bubbles, 2)) * (layout.bubbleDiameter + IslandLayout.bubbleGap) + IslandLayout.bubbleGap
+        }
+        r = r.pixelAligned(scale: scale)
+        if ears.isVisible, ears.frame == r { return }
+        if ears.isVisible { ears.orderOut(nil) }
+        ears.setFrame(r, display: false)
+        ears.orderFrontRegardless()
+        stage.order(.above, relativeTo: ears.windowNumber)
     }
 
     private func updateAccessibility() {
@@ -573,6 +612,7 @@ public final class ScreenIsland {
         case .expanded: text = "Zenith island, open"
         }
         sensor.sensorView.accessibilityText = text
+        ears.sensorView.accessibilityText = text
         stage.stageView.accessibilityText = text
     }
 }

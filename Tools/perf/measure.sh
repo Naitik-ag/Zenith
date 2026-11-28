@@ -1,11 +1,12 @@
 #!/bin/zsh
-# Usage: measure.sh <engine: ca|swiftui> <outdir>
+# Usage: measure.sh <label> <outdir> [extra app launch args...]
+# Release build: xcodebuild -project Zenith.xcodeproj -scheme Zenith -configuration Release -derivedDataPath build/dd build
 set -u
-E=$1; OUT=$2; mkdir -p $OUT
+E=$1; OUT=$2; shift 2; EXTRA=("$@"); mkdir -p $OUT
 APP=build/dd/Build/Products/Release/Zenith.app
 WS=$(pgrep -x WindowServer)
 cpu() { ps -o cputime= -p $1 | awk -F'[:.]' '{ if (NF==3) print $1*60+$2+$3/100; else print $1*3600+$2*60+$3+$4/100 }'; }
-start_app() { pkill -x Zenith; sleep 1; open -n $APP --args -ZenithMorphEngine $E "$@"; sleep 3; pgrep -x Zenith; }
+start_app() { pkill -x Zenith; sleep 1; open -n $APP --args "${EXTRA[@]}" "$@"; sleep 3; pgrep -x Zenith; }
 
 echo "== $E: idle 60s"
 P=$(start_app); sleep 5

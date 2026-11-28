@@ -56,7 +56,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let quit = defaults.bool(forKey: "ZenithBenchmarkQuit")
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(delay))
-                self.coordinator.runBenchmark(cycles: cycles, interval: .milliseconds(ms)) {
+                let seq = defaults.string(forKey: "ZenithBenchmarkSequence")?.split(separator: ",").map(String.init)
+                self.coordinator.runBenchmark(cycles: cycles, interval: .milliseconds(ms), sequence: seq) {
                     if quit { NSApp.terminate(nil) }
                 }
             }

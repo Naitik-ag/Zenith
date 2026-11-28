@@ -197,9 +197,21 @@ public final class IslandCoordinator: ScreenIslandDelegate {
     private func rank(_ s: IslandState) -> Int { IslandState.allCases.firstIndex(of: s) ?? 0 }
 
     /// Benchmark driver for Tools/perf: cycles states on every island. Measurement only.
-    public func runBenchmark(cycles: Int, interval: Duration, done: @escaping @MainActor () -> Void) {
+    /// `sequence` names: `activity+`, `activity-`, `press`, `escape`, `peek`, `peekEnd`.
+    public func runBenchmark(cycles: Int, interval: Duration, sequence: [String]? = nil, done: @escaping @MainActor () -> Void) {
+        let names = sequence ?? ["activity+", "press", "escape", "activity-"]
+        let events: [IslandEvent] = names.compactMap {
+            switch $0 {
+            case "activity+": .primaryActivityChanged(present: true)
+            case "activity-": .primaryActivityChanged(present: false)
+            case "press": .press
+            case "escape": .escape
+            case "peek": .peekStarted
+            case "peekEnd": .peekEnded
+            default: nil
+            }
+        }
         Task { @MainActor [weak self] in
-            let events: [IslandEvent] = [.primaryActivityChanged(present: true), .press, .escape, .primaryActivityChanged(present: false)]
             for _ in 0..<cycles {
                 for e in events {
                     guard let self else { return }
