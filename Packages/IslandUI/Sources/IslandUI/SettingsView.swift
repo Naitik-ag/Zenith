@@ -52,8 +52,22 @@ struct GeneralSettings: View {
                     Text("On click").tag(ExpandTrigger.click)
                 }
                 .pickerStyle(.segmented)
+                if prefs.expandTrigger == .hover {
+                    LabeledContent("Open delay") {
+                        HStack(spacing: 10) {
+                            Slider(value: Binding(get: { Double(prefs.hoverDelayMs) }, set: { prefs.hoverDelayMs = Int($0) }),
+                                   in: 0...300, step: 25)
+                                .frame(width: 180)
+                                .accessibilityValue("\(prefs.hoverDelayMs) milliseconds")
+                            Text("\(prefs.hoverDelayMs) ms")
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                                .frame(width: 52, alignment: .trailing)
+                        }
+                    }
+                }
                 Text(prefs.expandTrigger == .hover
-                     ? "Rest the pointer on the notch for a moment. Sweeping past it won't open it."
+                     ? "Rest the pointer on the notch. Sweeping past it on the way to the menu bar won't open it."
                      : "Click the notch. Hovering never opens it.")
                     .font(.callout)
                     .foregroundStyle(.secondary)

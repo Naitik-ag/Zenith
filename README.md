@@ -21,7 +21,7 @@ with AppKit and Core Animation. There's no Electron, no web view, and no telemet
 
 **The island**
 - **Matches your notch exactly.** It's built from the screen's real notch geometry, so at rest you can't tell it apart from the hardware.
-- **Opens when you rest the pointer on the notch.** Hover intent waits 120 ms and ignores a fast pointer, so it won't open as you head for the menu bar.
+- **Opens when you rest the pointer on the notch.** It opens about 30 ms after the pointer settles (adjustable) and ignores a pointer sweeping past on its way to the menu bar.
   - It can also open on click, or with **⌃⌥Space**. **Esc** closes it.
 - **Moves like liquid.**
   - Core Animation springs run in the render server, so morphs don't depend on the app's main thread.

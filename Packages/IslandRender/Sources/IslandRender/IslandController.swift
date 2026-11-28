@@ -49,10 +49,15 @@ public final class ScreenIsland {
     private let signposter = OSSignposter(subsystem: "dev.debz.zenith", category: .pointsOfInterest)
 
     /// Hover must dwell this long, slowly, before the island opens (§4.2).
-    static let hoverDwell: Duration = .milliseconds(120)
+    /// Hover intent dwell; the user can change it (Settings › General › Open delay, default 30 ms).
+    var hoverDwell: Duration { .milliseconds(delegate?.preferences.hoverDelayMs ?? 30) }
     /// Faster than this (points per second) is a sweep toward the menu bar, not intent.
-    static let hoverMaxSpeed: CGFloat = 300
-    static let collapseGrace: Duration = .milliseconds(300)
+    /// A pointer thrown at the notch stops dead at the top edge, so this rarely delays a real hover;
+    /// it stops sweeps across the menu bar from opening the island.
+    static let hoverMaxSpeed: CGFloat = 600
+    static let hoverRecheck: Duration = .milliseconds(25)
+    /// How long the pointer may be outside the open island before it closes (forgives a slip).
+    static let collapseGrace: Duration = .milliseconds(80)
 
     public init(screen: NSScreen, preferences: ZenithPreferences, delegate: ScreenIslandDelegate?) {
         let metrics = ScreenMetrics(screen: screen)
@@ -328,7 +333,7 @@ public final class ScreenIsland {
         if machine.isAtRest, !machine.isPaused {
             surface.setLift(true, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         }
-        scheduleHoverCheck(after: Self.hoverDwell)
+        scheduleHoverCheck(after: hoverDwell)
     }
 
     private func pointerExitedSensor() {
@@ -353,17 +358,19 @@ public final class ScreenIsland {
             let overSensor = self.isOverSensors(p)
             guard overSensor || (self.machine.state == .peek && self.isInsideIsland(p)) else { return }
             if self.pointerSpeed() > Self.hoverMaxSpeed {
-                self.scheduleHoverCheck(after: .milliseconds(60))
+                self.scheduleHoverCheck(after: Self.hoverRecheck)
             } else {
                 self.apply(self.machine.handle(.hoverIntent))
             }
         }
     }
 
-    /// Points per second over the most recent ~50 ms of movement (0 if the pointer is resting).
+    /// Points per second over the last 30 ms of movement (0 if the pointer is resting).
     private func pointerSpeed() -> CGFloat {
         let now = ProcessInfo.processInfo.systemUptime
-        let recent = moves.filter { now - $0.t < 0.06 }
+        // Only the last 30 ms count: a pointer that has just stopped (e.g. pinned at the top edge)
+        // reads as still, so the island opens without waiting for older samples to age out.
+        let recent = moves.filter { now - $0.t < 0.03 }
         guard let first = recent.first, let last = recent.last, last.t > first.t else { return 0 }
         return hypot(last.p.x - first.p.x, last.p.y - first.p.y) / CGFloat(last.t - first.t)
     }
@@ -405,7 +412,7 @@ public final class ScreenIsland {
         setPointerInside(inside)
         guard gesture == nil else { return }
         if machine.state == .peek, inside, hoverTask == nil || hoverTask!.isCancelled {
-            scheduleHoverCheck(after: Self.hoverDwell)
+            scheduleHoverCheck(after: hoverDwell)
         }
         guard machine.state == .expanded else { return }
         if inside {

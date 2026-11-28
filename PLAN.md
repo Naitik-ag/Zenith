@@ -166,7 +166,7 @@ Henrik Ruscon, notarized) and its public changelog. ✅ = Zenith has it, ◐ = p
 - **Expanded**: the full panel (default ~ 640 × 190pt, content-sized), with tabs: Home (media + next event + activities) · Shelf · Clipboard · Today. Tabs switch **instantly** (frequent action, no animation).
 
 ### 4.2 Input and "hover intent"
-- **Hover-to-expand with intent**: expand only after the pointer has dwelled 120ms inside the hit zone **and** its velocity is under a threshold. This prevents the island from exploding when you sweep to the menu bar. Configurable: hover / click only.
+- **Hover-to-expand with intent**: expand once the pointer has rested 30 ms on the notch (Settings › Open delay, 0–300 ms) **and** moved under 600 pt/s over the last 30 ms, so sweeping to the menu bar never opens it. Leaving closes it after an 80 ms grace. Configurable: hover / click only.
 - **Click**: expands immediately on mouse-down (respond on press-down, not release).
 - **Trackpad on the island**: two-finger horizontal swipe = next/previous track or cycle activities; swipe up = collapse/dismiss; pull down = expand. Track 1:1, release with a velocity-seeded spring, rubber-band at the ends.
 - **Keyboard**: global shortcut (default ⌃⌥Space) toggles the panel; arrows/tab move focus; Esc collapses. Keyboard-triggered opens use a **shortened** animation (frequency gate).
