@@ -340,7 +340,7 @@ Each milestone ends with: build passes, perf budget met, `ui-reviewer` pass on U
 
 | Milestone | Scope | Exit criteria |
 |---|---|---|
-| **M0 · Spike** (prerequisite: Xcode installed) | XcodeGen project, notch geometry on this MacBook Pro, SensorPanel + StagePanel, morph spike (CA vs SwiftUI) with Instruments numbers | Decision recorded; island matches the notch to the pixel; 0.0% idle CPU |
+| **M0 · Spike** ✅ 2026-11-28 | XcodeGen project, notch geometry on this MacBook Pro, SensorPanel + StagePanel, morph spike (CA vs SwiftUI) with Instruments numbers | Decision recorded; island matches the notch to the pixel; 0.0% idle CPU. **Measured (M1 Pro 14", 120 Hz, macOS 27.2.1):** engine = **Core Animation** ([ADR 0001](docs/decisions/0001-morph-engine.md)). Notch rect 771.5–956.5 × 32pt, Dormant outline lands exactly on it. Idle 0.0% CPU, 0 wakeups/60s, 10 MB footprint. Morphing: CA 0.27% CPU and 0 hitches vs SwiftUI 9.1% and 99 hitches/15s. Open item: CA drops ~0.5 frames per retarget under 5 retargets/s. Now Playing works ad-hoc signed once quarantine is stripped ([ADR 0002](docs/decisions/0002-now-playing-signing.md)). The sensor covers the notch rect only (no 6pt margin) so menu items next to the notch are never blocked. |
 | **M1 · Surface** | State machine, ActivityArbiter, hover intent, click, keyboard, trackpad gestures, notchless pill, multi-display, full-screen/screen-share rules, menu bar extra, Settings shell, debug overlay | You can't tell the island from the notch at rest; morphs hitch-free; clicks never blocked |
 | **M2 · Pulse** | Now Playing (adapter + fallback), volume/brightness/backlight HUDs, battery, AirPods, camera/mic indicator | Daily-drivable replacement for Alcove's core |
 | **M3 · Shelf** | File tray, drag magnet signature moment, quick actions, AirDrop, clipboard history | Shelf round-trips files with Finder, Mail and Slack |
@@ -358,7 +358,7 @@ Each milestone ends with: build passes, perf budget met, `ui-reviewer` pass on U
 | SkyLight / DisplayServices / CoreBrightness change | Medium | `dlopen` + symbol checks + per-feature kill switch; the feature hides itself rather than crashing. Lock screen is opt-in "Experimental". |
 | Event tap disabled by the system (timeout) | Low | Re-enable on `kCGEventTapDisabledByTimeout`; keep the callback trivial; fall back to the system HUD. |
 | Unnotarized DMG friction | Certain | First launch needs right-click → Open. Clear install steps in the README and on the DMG background; Homebrew cask strips quarantine. Notarize later if the project grows. |
-| mediaremote-adapter refuses ad-hoc signed builds | Medium | Verify in M0. Fall back to AppleScript Now Playing (Music, Spotify) or a Developer ID signature. |
+| mediaremote-adapter refuses ad-hoc signed builds | ~~Medium~~ Low (M0: works ad-hoc on 27.2.1) | Quarantined copies fail to load: strip `com.apple.quarantine` from the bundled framework before spawning perl (ADR 0002). AppleScript fallback stays as a safety net. |
 | Apple's native Dynamic Island (OLED MacBook Pro, macOS 27) | Certain on those Macs | Detect the camera island (~58 × 31pt) and the system island. Never cover the privacy dot; sit beside or yield to Apple's own activities; option to hide our island where Apple's is active. |
 | No full Xcode on this Mac today | Certain | Install Xcode before M0 (actool, Metal compiler, Instruments, signing all need it). |
 | Scope creep toward Droppy's 53 features | High | The Activity API is the release valve; core features need a written cost/benefit entry. |
