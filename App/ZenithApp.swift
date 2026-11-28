@@ -51,6 +51,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                                     level: LevelState(kind: .volume, value: value)))
             }
         }
+        if defaults.bool(forKey: "ZenithPreviewLift") {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(3))
+                self.coordinator.setHoverLiftForTesting(true)
+            }
+        }
         if defaults.bool(forKey: "ZenithPreviewExpanded") {
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(2))

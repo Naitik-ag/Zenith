@@ -231,6 +231,11 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
 
     public var showsOutline: Bool { outline }
 
+    /// Screenshot/measurement helper: apply the hover lift on every island without a pointer.
+    public func setHoverLiftForTesting(_ on: Bool) {
+        for i in islands.values { i.surface.setLift(on, reduceMotion: false) }
+    }
+
     public func setAllowsCapture(_ on: Bool) {
         allowsCapture = on
         for i in islands.values { i.setAllowsCapture(on) }

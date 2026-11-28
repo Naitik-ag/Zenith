@@ -229,13 +229,13 @@ public final class IslandSurfaceView: NSView {
         guard on != isLifted else { return }
         isLifted = on
         let s = on ? MotionTokens.hoverLiftScale : 1
-        // Scale about (centerX, top). Sublayer coordinates are y-down (top = 0); the transform is
-        // applied about the layer's centre, so shift the pivot there and back.
-        let h = root.bounds.height
-        let dx = centerX - root.bounds.width / 2
-        var m = CATransform3DMakeTranslation(dx, -h / 2, 0)
-        m = CATransform3DScale(m, s, s, 1)
-        m = CATransform3DTranslate(m, -dx, h / 2, 0)
+        // Scale about (centerX, top). Sublayers are laid out y-down (top = 0), and a layer's
+        // (sub)transform is applied about its anchor point, which for this view-backed layer is
+        // not its centre. Assuming the centre pushed the island ~26pt right as it lifted
+        // (measured frame by frame); use the real anchor.
+        let pivot = CGPoint(x: centerX, y: 0)
+        let anchor = CGPoint(x: root.anchorPoint.x * root.bounds.width, y: root.anchorPoint.y * root.bounds.height)
+        let m = CATransform3DMakeAffineTransform(PivotScale.transform(scale: s, about: pivot, anchor: anchor))
         let target = on ? m : CATransform3DIdentity
         let from = root.presentation()?.sublayerTransform ?? root.sublayerTransform
         CATransaction.begin()
