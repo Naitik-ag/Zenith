@@ -1,8 +1,11 @@
 import AppKit
 import IslandCore
 import IslandRender
+import IslandUI
+import SwiftUI
 
-/// Zenith is an agent app (`LSUIElement`): no Dock icon, no main menu, never activates itself.
+/// Zenith is an agent app (`LSUIElement`): no Dock icon, no main menu, never activates itself
+/// except to show its Settings window.
 @main
 @MainActor
 enum ZenithMain {
@@ -16,26 +19,36 @@ enum ZenithMain {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var island: IslandController?
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private let coordinator = IslandCoordinator()
+    private var statusItem: NSStatusItem?
+    private var settingsWindow: NSWindow?
+    private lazy var demo = DemoActivities(coordinator: coordinator)
+    #if DEBUG
+    private var overlay: DebugOverlay?
+    #endif
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let defaults = UserDefaults.standard
-        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        coordinator.menuProvider = { [weak self] in self?.makeMenu() ?? NSMenu() }
+        coordinator.onOpenSettings = { [weak self] in self?.showSettings() }
+        coordinator.start()
+        coordinator.setShowsOutline(defaults.bool(forKey: "ZenithOutline"))
+        coordinator.setAllowsCapture(defaults.bool(forKey: "ZenithAllowCapture"))
+        installStatusItem()
+        #if DEBUG
+        overlay = DebugOverlay(coordinator: coordinator)
+        #endif
 
-        // Debug switches, settable as launch arguments, e.g. `-ZenithMorphEngine swiftui`.
-        let engine = MorphEngineKind(rawValue: defaults.string(forKey: "ZenithMorphEngine") ?? "") ?? .coreAnimation
-        let island = IslandController(engine: engine, screen: screen)
-        island.onQuit = { NSApp.terminate(nil) }
-        island.setShowsOutline(defaults.bool(forKey: "ZenithOutline"))
-        island.setAllowsCapture(defaults.bool(forKey: "ZenithAllowCapture"))
-        if let s = defaults.string(forKey: "ZenithInitialState"), let state = IslandState(rawValue: s) {
-            island.transition(to: state, motion: MorphMotion.none)
+        if defaults.bool(forKey: "ZenithDemo") {
+            demo.startAll()
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(1500))
+                self.demo.peekAirPods()
+            }
         }
-        island.show()
-        self.island = island
 
-        // Measurement driver: `-ZenithBenchmarkCycles 20 -ZenithBenchmarkIntervalMs 700 [-ZenithBenchmarkQuit YES]`.
+        // Measurement driver: `-ZenithBenchmarkCycles N -ZenithBenchmarkIntervalMs MS [-ZenithBenchmarkQuit YES]`.
         let cycles = defaults.integer(forKey: "ZenithBenchmarkCycles")
         if cycles > 0 {
             let ms = max(defaults.integer(forKey: "ZenithBenchmarkIntervalMs"), 50)
@@ -43,10 +56,120 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let quit = defaults.bool(forKey: "ZenithBenchmarkQuit")
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(delay))
-                island.runBenchmark(cycles: cycles, interval: .milliseconds(ms)) {
+                self.coordinator.runBenchmark(cycles: cycles, interval: .milliseconds(ms)) {
                     if quit { NSApp.terminate(nil) }
                 }
             }
         }
     }
+
+    // MARK: - Menu bar extra
+
+    private func installStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        let symbol = NSImage(systemSymbolName: "capsule.tophalf.filled", accessibilityDescription: "Zenith")
+            ?? NSImage(systemSymbolName: "circle.tophalf.filled", accessibilityDescription: "Zenith")
+        symbol?.isTemplate = true
+        item.button?.image = symbol
+        item.button?.setAccessibilityLabel("Zenith")
+        let menu = NSMenu()
+        menu.delegate = self
+        item.menu = menu
+        statusItem = item
+    }
+
+    /// Rebuilt on open so checkmarks are always current (no observation needed).
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        for i in makeMenu().items {
+            i.menu?.removeItem(i)
+            menu.addItem(i)
+        }
+    }
+
+    private func makeMenu() -> NSMenu {
+        let menu = NSMenu()
+        let prefs = coordinator.preferences
+        menu.addItem(ClosureMenuItem("Open Island", key: " ", modifiers: [.control, .option]) { [weak self] in
+            self?.coordinator.toggleFromKeyboard()
+        })
+        menu.addItem(.separator())
+        let pause = ClosureMenuItem("Pause Live Activities") { prefs.isPaused.toggle() }
+        pause.state = prefs.isPaused ? .on : .off
+        menu.addItem(pause)
+
+        let demoMenu = NSMenu()
+        demoMenu.addItem(ClosureMenuItem("Start Sample Activities") { [weak self] in self?.demo.startAll() })
+        demoMenu.addItem(ClosureMenuItem("Show a Peek: AirPods") { [weak self] in self?.demo.peekAirPods() })
+        demoMenu.addItem(ClosureMenuItem("Show a Peek: Volume") { [weak self] in self?.demo.peekVolume() })
+        demoMenu.addItem(ClosureMenuItem("Raise a Critical Alert") { [weak self] in self?.demo.criticalAlert() })
+        demoMenu.addItem(.separator())
+        demoMenu.addItem(ClosureMenuItem("End All Sample Activities") { [weak self] in self?.demo.endAll() })
+        let demoItem = NSMenuItem(title: "Preview Activities", action: nil, keyEquivalent: "")
+        demoItem.submenu = demoMenu
+        menu.addItem(demoItem)
+
+        #if DEBUG
+        let dev = NSMenu()
+        let outline = ClosureMenuItem("Show Outline") { [weak self] in
+            guard let self else { return }
+            self.coordinator.setShowsOutline(!self.coordinator.showsOutline)
+        }
+        outline.state = coordinator.showsOutline ? .on : .off
+        dev.addItem(outline)
+        let capture = ClosureMenuItem("Allow Screen Capture") { [weak self] in
+            guard let self else { return }
+            self.coordinator.setAllowsCapture(!self.coordinator.allowsScreenCapture)
+        }
+        capture.state = coordinator.allowsScreenCapture ? .on : .off
+        dev.addItem(capture)
+        dev.addItem(ClosureMenuItem("Debug Overlay", key: "p", modifiers: [.control, .option, .command]) { [weak self] in
+            self?.overlay?.toggle()
+        })
+        let devItem = NSMenuItem(title: "Developer", action: nil, keyEquivalent: "")
+        devItem.submenu = dev
+        menu.addItem(devItem)
+        #endif
+
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem("Settings…", key: ",", modifiers: [.command]) { [weak self] in self?.showSettings() })
+        menu.addItem(ClosureMenuItem("Quit Zenith", key: "q", modifiers: [.command]) { NSApp.terminate(nil) })
+        return menu
+    }
+
+    // MARK: - Settings
+
+    private func showSettings() {
+        if settingsWindow == nil {
+            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0"
+            let controller = NSHostingController(rootView: SettingsView(prefs: coordinator.preferences, version: version))
+            controller.sizingOptions = [.preferredContentSize]
+            let window = NSWindow(contentViewController: controller)
+            window.title = "Zenith Settings"
+            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            settingsWindow = window
+        }
+        NSApp.activate()
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+}
+
+/// NSMenuItem that runs a closure (keeps menus free of @objc selector plumbing).
+@MainActor
+final class ClosureMenuItem: NSMenuItem {
+    private let handler: @MainActor () -> Void
+
+    init(_ title: String, key: String = "", modifiers: NSEvent.ModifierFlags = [], handler: @escaping @MainActor () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(run), keyEquivalent: key)
+        keyEquivalentModifierMask = modifiers
+        target = self
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError() }
+
+    @objc private func run() { handler() }
 }

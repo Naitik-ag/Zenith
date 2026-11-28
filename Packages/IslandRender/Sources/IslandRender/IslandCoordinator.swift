@@ -1,0 +1,348 @@
+import AppKit
+import Carbon.HIToolbox
+import IslandCore
+import IslandUI
+import Platform
+
+/// Owns every island: one per display (or one that follows you), the shared activity list and its
+/// arbitration, the peek queue, global shortcuts, and the rules for when islands hide.
+/// Everything is event-driven; at rest nothing here runs.
+@MainActor
+public final class IslandCoordinator: ScreenIslandDelegate {
+    public let preferences: ZenithPreferences
+    public private(set) var arbiterResult: ArbiterResult = .empty
+    public var menuProvider: (() -> NSMenu)?
+    public var onOpenSettings: (() -> Void)?
+    public var onStateChange: ((IslandState) -> Void)?
+
+    private var islands: [UInt32: ScreenIsland] = [:]
+    private var activities: [String: Activity] = [:]
+    private var pinned: Set<String> = []
+    private var dismissed: [String: Date] = [:]
+    private var focused: String?
+
+    private var peekQueue: [(Activity, Duration)] = []
+    private var peekTask: Task<Void, Never>?
+    private var peekRemaining: Duration = .zero
+    private var peekShownAt: ContinuousClock.Instant?
+    private var peekHovered = false
+
+    private var toggleKey: HotKeyCenter.Token?
+    private var escapeKey: HotKeyCenter.Token?
+    private var observers: [NSObjectProtocol] = []
+    private var skyLight: SkyLightSpace?
+    private var activeDisplay: UInt32?
+    private var allowsCapture = false
+    private var outline = false
+
+    public init(preferences: ZenithPreferences = .shared) {
+        self.preferences = preferences
+    }
+
+    public func start() {
+        rebuildIslands()
+        observeSystem()
+        observePreferences()
+        toggleKey = HotKeyCenter.shared.register(keyCode: kVK_Space, modifiers: controlKey | optionKey) { [weak self] in
+            self?.toggleFromKeyboard()
+        }
+    }
+
+    // MARK: - Activities (the M2 providers and M5 Activity API call these)
+
+    public func upsert(_ activity: Activity) {
+        activities[activity.id] = activity
+        rearbitrate()
+    }
+
+    public func end(_ id: String) {
+        activities[id] = nil
+        dismissed[id] = nil
+        pinned.remove(id)
+        if focused == id { focused = nil }
+        rearbitrate()
+    }
+
+    public func endAll() {
+        activities.removeAll()
+        dismissed.removeAll()
+        focused = nil
+        rearbitrate()
+    }
+
+    public func setPinned(_ id: String, _ on: Bool) {
+        if on { pinned.insert(id) } else { pinned.remove(id) }
+        rearbitrate()
+    }
+
+    /// Transient HUD/alert (Peek). Auto-dismisses after `duration` (1.2–2.5 s); hover pauses it.
+    public func peek(_ activity: Activity, duration: Duration = .milliseconds(1800)) {
+        guard !preferences.isPaused else { return }
+        peekQueue.append((activity, duration))
+        if peekTask == nil { showNextPeek() }
+    }
+
+    private func rearbitrate() {
+        arbiterResult = ActivityArbiter.arbitrate(Array(activities.values), pinned: pinned, focused: focused, dismissed: dismissed)
+        for island in islands.values { island.activitiesChanged(arbiterResult, showBubbles: preferences.showSideBubbles) }
+    }
+
+    private func showNextPeek() {
+        guard !peekQueue.isEmpty else { peekTask = nil; return }
+        let (activity, duration) = peekQueue.removeFirst()
+        for island in visibleIslands { island.showPeek(activity) }
+        peekRemaining = duration
+        startPeekTimer()
+    }
+
+    private func startPeekTimer() {
+        peekTask?.cancel()
+        peekShownAt = .now
+        let remaining = peekRemaining
+        peekTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: remaining)
+            guard let self, !Task.isCancelled else { return }
+            for island in self.islands.values { island.endPeek() }
+            self.peekTask = nil
+            if !self.peekQueue.isEmpty {
+                try? await Task.sleep(for: .milliseconds(250))
+                self.showNextPeek()
+            }
+        }
+    }
+
+    // MARK: - ScreenIslandDelegate
+
+    public func island(_ island: ScreenIsland, didTransition t: IslandTransition) {
+        if t.to == .expanded, escapeKey == nil {
+            escapeKey = HotKeyCenter.shared.register(keyCode: kVK_Escape, modifiers: 0) { [weak self] in
+                guard let self else { return }
+                for i in self.islands.values { i.handle(.escape) }
+            }
+        } else if t.to != .expanded, !islands.values.contains(where: { $0.machine.state == .expanded }) {
+            // Esc goes back to other apps the moment no island is open.
+            HotKeyCenter.shared.unregister(escapeKey)
+            escapeKey = nil
+        }
+        if t.from == .peek, t.to == .expanded { peekTask?.cancel(); peekTask = nil; peekQueue.removeAll() }
+        onStateChange?(t.to)
+    }
+
+    public func island(_ island: ScreenIsland, canCycleForward forward: Bool) -> Bool {
+        ActivityArbiter.cycle(Array(activities.values), pinned: pinned, dismissed: dismissed, current: arbiterResult.primary?.id, forward: forward) != nil
+    }
+
+    public func island(_ island: ScreenIsland, cycleForward forward: Bool) {
+        guard let next = ActivityArbiter.cycle(Array(activities.values), pinned: pinned, dismissed: dismissed,
+                                               current: arbiterResult.primary?.id, forward: forward) else { return }
+        focused = next
+        rearbitrate()
+    }
+
+    public func islandDismissPrimary(_ island: ScreenIsland) {
+        guard let p = arbiterResult.primary, p.priority != .critical else { return }
+        dismissed[p.id] = .now
+        if focused == p.id { focused = nil }
+        rearbitrate()
+    }
+
+    public func island(_ island: ScreenIsland, pointerInside: Bool) {
+        guard island.machine.state == .peek, peekTask != nil || peekHovered else { return }
+        if pointerInside, !peekHovered {
+            peekHovered = true
+            if let shown = peekShownAt { peekRemaining = max(.milliseconds(600), peekRemaining - (ContinuousClock.now - shown)) }
+            peekTask?.cancel()
+        } else if !pointerInside, peekHovered {
+            peekHovered = false
+            startPeekTimer()
+        }
+    }
+
+    public func islandMenu(_ island: ScreenIsland) -> NSMenu { menuProvider?() ?? NSMenu() }
+
+    public func islandOpenSettings(_ island: ScreenIsland) {
+        island.handle(.escape)
+        onOpenSettings?()
+    }
+
+    // MARK: - Commands
+
+    public func toggleFromKeyboard() {
+        guard let island = targetIsland() else { return }
+        island.handle(.keyboardToggle)
+    }
+
+    public func setPaused(_ paused: Bool) {
+        preferences.isPaused = paused
+    }
+
+    public func setShowsOutline(_ on: Bool) {
+        outline = on
+        for i in islands.values { i.showsOutline = on }
+    }
+
+    public var showsOutline: Bool { outline }
+
+    public func setAllowsCapture(_ on: Bool) {
+        allowsCapture = on
+        for i in islands.values { i.setAllowsCapture(on) }
+    }
+
+    public var allowsScreenCapture: Bool { allowsCapture }
+
+    public var anyState: IslandState {
+        islands.values.map(\.machine.state).max { rank($0) < rank($1) } ?? .dormant
+    }
+
+    private func rank(_ s: IslandState) -> Int { IslandState.allCases.firstIndex(of: s) ?? 0 }
+
+    /// Benchmark driver for Tools/perf: cycles states on every island. Measurement only.
+    public func runBenchmark(cycles: Int, interval: Duration, done: @escaping @MainActor () -> Void) {
+        Task { @MainActor [weak self] in
+            let events: [IslandEvent] = [.primaryActivityChanged(present: true), .press, .escape, .primaryActivityChanged(present: false)]
+            for _ in 0..<cycles {
+                for e in events {
+                    guard let self else { return }
+                    for i in self.islands.values { i.handle(e) }
+                    try? await Task.sleep(for: interval)
+                }
+            }
+            done()
+        }
+    }
+
+    // MARK: - Displays
+
+    private var visibleIslands: [ScreenIsland] { Array(islands.values) }
+
+    private func wantedScreens() -> [NSScreen] {
+        let screens = NSScreen.screens
+        switch preferences.displayMode {
+        case .allScreens:
+            return screens
+        case .mainScreen:
+            return screens.first.map { [$0] } ?? [] // the screen with the menu bar
+        case .followCursor:
+            let p = NSEvent.mouseLocation
+            if let id = activeDisplay, let s = screens.first(where: { ScreenMetrics(screen: $0).displayID == id }) { return [s] }
+            return [screens.first(where: { $0.frame.contains(p) }) ?? screens.first].compactMap { $0 }
+        }
+    }
+
+    /// Rebuilds islands when displays come and go; existing islands just get new geometry.
+    private func rebuildIslands() {
+        let screens = wantedScreens()
+        let wanted = Dictionary(screens.map { (ScreenMetrics(screen: $0).displayID, $0) }, uniquingKeysWith: { a, _ in a })
+        for (id, island) in islands where wanted[id] == nil {
+            island.close()
+            islands[id] = nil
+        }
+        if preferences.pinnedSpace, skyLight == nil { skyLight = SkyLightSpace() }
+        for (id, screen) in wanted {
+            if let island = islands[id] {
+                island.updateGeometry(screen: screen)
+            } else {
+                let island = ScreenIsland(screen: screen, preferences: preferences, delegate: self)
+                island.showsOutline = outline
+                island.setAllowsCapture(allowsCapture)
+                island.activitiesChanged(arbiterResult, showBubbles: preferences.showSideBubbles)
+                if preferences.isPaused { island.setPaused(true) }
+                islands[id] = island
+                island.show()
+                if preferences.pinnedSpace, let sky = skyLight {
+                    island.windowNumbers.forEach(sky.adopt)
+                }
+            }
+        }
+        refreshFullScreen()
+    }
+
+    /// The island the keyboard shortcut acts on: the one under the pointer, else the main display's.
+    private func targetIsland() -> ScreenIsland? {
+        let p = NSEvent.mouseLocation
+        if let s = NSScreen.screens.first(where: { $0.frame.contains(p) }), let i = islands[ScreenMetrics(screen: s).displayID] { return i }
+        if let s = NSScreen.screens.first, let i = islands[ScreenMetrics(screen: s).displayID] { return i }
+        return islands.values.first
+    }
+
+    private func refreshFullScreen() {
+        for screen in NSScreen.screens {
+            guard let island = islands[ScreenMetrics(screen: screen).displayID] else { continue }
+            let fullScreen = !preferences.showInFullScreen && ScreenQueries.frontmostAppIsFullScreen(on: screen)
+            island.setSuppressed(fullScreen)
+        }
+    }
+
+    // MARK: - Observation (all notification-driven)
+
+    private func observeSystem() {
+        let nc = NotificationCenter.default
+        let ws = NSWorkspace.shared.notificationCenter
+        observers.append(nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.rebuildIslands() }
+        })
+        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
+            observers.append(ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.frontmostChanged() }
+            })
+        }
+        observers.append(ws.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { _ in })
+        // Pause on sleep/lock is a no-op in M1 (nothing runs at rest); M2 providers hook in here.
+    }
+
+    private func frontmostChanged() {
+        if preferences.displayMode == .followCursor {
+            let p = NSEvent.mouseLocation
+            if let s = NSScreen.screens.first(where: { $0.frame.contains(p) }) {
+                let id = ScreenMetrics(screen: s).displayID
+                if id != activeDisplay {
+                    activeDisplay = id
+                    rebuildIslands()
+                    return
+                }
+            }
+        }
+        refreshFullScreen()
+    }
+
+    private func observePreferences() {
+        withObservationTracking {
+            _ = preferences.expandTrigger
+            _ = preferences.displayMode
+            _ = preferences.showInFullScreen
+            _ = preferences.showSideBubbles
+            _ = preferences.isPaused
+            _ = preferences.pinnedSpace
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.preferencesChanged()
+                self?.observePreferences()
+            }
+        }
+    }
+
+    private var lastDisplayMode: DisplayMode?
+    private var lastPinnedSpace: Bool?
+
+    private func preferencesChanged() {
+        let p = preferences
+        if lastDisplayMode != p.displayMode || lastPinnedSpace != p.pinnedSpace {
+            let needsNewWindows = lastPinnedSpace != nil && lastPinnedSpace != p.pinnedSpace
+            lastDisplayMode = p.displayMode
+            lastPinnedSpace = p.pinnedSpace
+            if needsNewWindows {
+                for i in islands.values { i.close() }
+                islands.removeAll()
+                if !p.pinnedSpace { skyLight = nil }
+            }
+            rebuildIslands()
+        }
+        for i in islands.values {
+            i.setExpandTrigger(p.expandTrigger)
+            i.setFullScreenBehavior(p.showInFullScreen)
+            i.setPaused(p.isPaused)
+            i.activitiesChanged(arbiterResult, showBubbles: p.showSideBubbles)
+        }
+        refreshFullScreen()
+    }
+}

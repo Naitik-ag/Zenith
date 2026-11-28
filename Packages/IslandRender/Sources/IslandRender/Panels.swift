@@ -16,7 +16,7 @@ open class IslandPanel: NSPanel {
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isFloatingPanel = true
         level = Self.islandLevel
-        collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        collectionBehavior = Self.behavior(showInFullScreen: false)
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
@@ -27,6 +27,14 @@ open class IslandPanel: NSPanel {
         isMovableByWindowBackground = false
         becomesKeyOnlyIfNeeded = true
         sharingType = .none
+    }
+
+    /// Without `.fullScreenAuxiliary` the window simply isn't present in other apps' full-screen
+    /// Spaces: hiding there costs nothing at runtime (§3.1 "hidden in full-screen apps by default").
+    public static func behavior(showInFullScreen: Bool) -> NSWindow.CollectionBehavior {
+        var b: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        if showInFullScreen { b.insert(.fullScreenAuxiliary) }
+        return b
     }
 
     override open var canBecomeKey: Bool { false }
@@ -53,15 +61,21 @@ public final class SensorPanel: IslandPanel {
 
 @MainActor
 public final class SensorView: NSView {
-    public var onEnter: (() -> Void)?
+    public var onEnter: ((NSEvent) -> Void)?
+    public var onMove: ((NSEvent) -> Void)?
     public var onExit: (() -> Void)?
     public var onMouseDown: (() -> Void)?
     public var onRightMouseDown: ((NSEvent) -> Void)?
+    public var onScroll: ((NSEvent) -> Void)?
+    public var accessibilityText = "Zenith"
 
     public override init(frame: NSRect) {
         super.init(frame: frame)
         // .inVisibleRect keeps the area in sync with the view; .activeAlways because we are never key.
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        // .mouseMoved only fires while the pointer is inside this small rect (hover-intent speed).
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
     }
 
     convenience init() { self.init(frame: .zero) }
@@ -70,11 +84,16 @@ public final class SensorView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    public override func mouseEntered(with event: NSEvent) { onEnter?() }
+    public override func mouseEntered(with event: NSEvent) { onEnter?(event) }
+    public override func mouseMoved(with event: NSEvent) { onMove?(event) }
     public override func mouseExited(with event: NSEvent) { onExit?() }
     // Respond on press-down, not release (§4.2).
     public override func mouseDown(with event: NSEvent) { onMouseDown?() }
     public override func rightMouseDown(with event: NSEvent) { onRightMouseDown?(event) }
+    public override func scrollWheel(with event: NSEvent) { onScroll?(event) }
+
+    public override func accessibilityLabel() -> String? { accessibilityText }
+    public override func accessibilityPerformPress() -> Bool { onMouseDown?(); return true }
 }
 
 /// The big transparent stage the island is drawn in. Fixed at the largest state's size and never
@@ -99,12 +118,16 @@ public final class StageView: NSView {
     var contains: @MainActor (CGPoint) -> Bool
     public var onMouseDown: (() -> Void)?
     public var onRightMouseDown: ((NSEvent) -> Void)?
+    public var onScroll: ((NSEvent) -> Void)?
+    public var accessibilityText = "Zenith"
 
     init(frame: CGRect, contains: @escaping @MainActor (CGPoint) -> Bool) {
         self.contains = contains
         super.init(frame: frame)
         wantsLayer = true
         layer?.backgroundColor = .clear
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
     }
 
     @available(*, unavailable)
@@ -116,10 +139,14 @@ public final class StageView: NSView {
         // `point` is in the superview's (the window frame view's, y-up) coordinates.
         let local = convert(point, from: superview)
         guard contains(local) else { return nil }
+        // Panel content (SwiftUI buttons) gets its clicks; anywhere else on the shape is ours.
+        if let hit = super.hitTest(point), hit !== self, !(hit is IslandSurfaceView) { return hit }
         return self
     }
 
     public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     public override func mouseDown(with event: NSEvent) { onMouseDown?() }
     public override func rightMouseDown(with event: NSEvent) { onRightMouseDown?(event) }
+    public override func scrollWheel(with event: NSEvent) { onScroll?(event) }
+    public override func accessibilityLabel() -> String? { accessibilityText }
 }

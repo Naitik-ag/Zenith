@@ -1,150 +1,302 @@
 import AppKit
 import IslandCore
+import IslandUI
 import os
 
-/// M0 controller: owns the two windows for the main screen and drives Dormant ↔ Compact ↔ Expanded.
-///
-/// Idle cost is the design constraint: in Dormant there are no timers, no event monitors and no
-/// display links. The only live hook is the sensor's tracking area. Monitors are installed when the
-/// island leaves Dormant and removed when it returns.
 @MainActor
-public final class IslandController {
-    public private(set) var state: IslandState = .dormant
-    public private(set) var engineKind: MorphEngineKind
-    public var onQuit: (() -> Void)?
+public protocol ScreenIslandDelegate: AnyObject {
+    var arbiterResult: ArbiterResult { get }
+    var preferences: ZenithPreferences { get }
+    func island(_ island: ScreenIsland, didTransition t: IslandTransition)
+    func island(_ island: ScreenIsland, canCycleForward forward: Bool) -> Bool
+    func island(_ island: ScreenIsland, cycleForward forward: Bool)
+    func islandDismissPrimary(_ island: ScreenIsland)
+    func island(_ island: ScreenIsland, pointerInside: Bool)
+    func islandMenu(_ island: ScreenIsland) -> NSMenu
+    func islandOpenSettings(_ island: ScreenIsland)
+}
 
-    private var layout: IslandLayout
-    private let sensor: SensorPanel
-    private let stage: StagePanel
-    private var engine: MorphEngine
-    private var showsOutline = false
-    private var allowsCapture = false
+/// One island on one display: the sensor and stage windows, the surface, input handling and the
+/// state machine. Idle cost is the design constraint: at rest there are no timers, no event
+/// monitors and no display links, only tracking areas on the sensor window.
+@MainActor
+public final class ScreenIsland {
+    public let displayID: UInt32
+    public private(set) var layout: IslandLayout
+    public private(set) var machine: IslandStateMachine
+    public weak var delegate: ScreenIslandDelegate?
 
-    private var hoverIntentTask: Task<Void, Never>?
+    let sensor: SensorPanel
+    let stage: StagePanel
+    let surface: IslandSurfaceView
+    let content: ContentHost
+
+    private var hoverTask: Task<Void, Never>?
     private var collapseTask: Task<Void, Never>?
     private var monitors: [Any] = []
-    private var screenObserver: NSObjectProtocol?
-    private var benchmark: Task<Void, Never>?
-
+    private var moves: [(t: TimeInterval, p: CGPoint)] = []
+    private var gesture: Gesture?
+    private var suppressed = false
+    private var pillBlocked = false
+    private var pointerInside = false
     private let log = Logger(subsystem: "dev.debz.zenith", category: "island")
     private let signposter = OSSignposter(subsystem: "dev.debz.zenith", category: .pointsOfInterest)
 
-    /// Hover must dwell this long before the island reacts (§4.2), so sweeping to the menu bar
-    /// doesn't make it explode.
-    static let hoverIntentDelay: Duration = .milliseconds(120)
-    /// Grace period after the pointer leaves before collapsing (§4.1).
+    /// Hover must dwell this long, slowly, before the island opens (§4.2).
+    static let hoverDwell: Duration = .milliseconds(120)
+    /// Faster than this (points per second) is a sweep toward the menu bar, not intent.
+    static let hoverMaxSpeed: CGFloat = 300
     static let collapseGrace: Duration = .milliseconds(300)
 
-    public init(engine kind: MorphEngineKind, screen: NSScreen) {
-        engineKind = kind
-        layout = IslandLayout(notch: NotchGeometry.compute(for: ScreenMetrics(screen: screen)))
+    public init(screen: NSScreen, preferences: ZenithPreferences, delegate: ScreenIslandDelegate?) {
+        let metrics = ScreenMetrics(screen: screen)
+        displayID = metrics.displayID
+        layout = IslandLayout(notch: NotchGeometry.compute(for: metrics))
+        machine = IslandStateMachine(expandTrigger: preferences.expandTrigger)
+        self.delegate = delegate
         sensor = SensorPanel(frame: layout.notch.rect)
-        // Temporary closure; replaced right below once `self` exists.
         stage = StagePanel(frame: Self.stageFrame(for: layout), contains: { _ in false })
-        engine = makeMorphEngine(kind, size: layout.stageSize, scale: screen.backingScaleFactor)
+        surface = IslandSurfaceView(layout: layout, scale: screen.backingScaleFactor)
+        content = ContentHost(container: stage.stageView, layout: layout)
 
-        stage.stageView.contains = { [weak self] p in self?.shapeContains(stagePoint: p) ?? false }
-        stage.stageView.addSubview(engine.view)
-        engine.morph(to: layout.spec(for: .dormant), motion: .none)
-        wireInput()
-
-        screenObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.screenParametersChanged() }
+        stage.stageView.contains = { [weak self] p in self?.stageContains(p) ?? false }
+        stage.stageView.addSubview(surface)
+        setFullScreenBehavior(preferences.showInFullScreen)
+        content.model.onOpenSettings = { [weak self] in
+            guard let self else { return }
+            self.delegate?.islandOpenSettings(self)
         }
+        content.model.onFocus = { [weak self] id in
+            guard let self, let d = self.delegate else { return }
+            // Focus via the coordinator so every screen agrees.
+            if let i = (d.arbiterResult.bubbles + d.arbiterResult.waiting).firstIndex(where: { $0.id == id }) {
+                for _ in 0...i { d.island(self, cycleForward: true) }
+            }
+        }
+        wireInput()
+        refreshPillPlacement()
+        updateSensorFrame()
+        updateAccessibility()
     }
 
     public func show() {
+        guard !suppressed, !pillBlocked || !machine.isAtRest else { return }
         stage.orderFrontRegardless()
         sensor.orderFrontRegardless()
-        // The stage must sit above the sensor so that, once active, it receives the clicks.
         stage.order(.above, relativeTo: sensor.windowNumber)
-        log.info("Island shown: notch \(String(describing: self.layout.notch.rect)) kind \(String(describing: self.layout.notch.kind))")
     }
 
-    // MARK: - Debug toggles
-
-    public func setEngine(_ kind: MorphEngineKind) {
-        guard kind != engineKind else { return }
-        engine.view.removeFromSuperview()
-        engineKind = kind
-        engine = makeMorphEngine(kind, size: layout.stageSize, scale: stage.backingScaleFactor)
-        engine.showsOutline = showsOutline
-        stage.stageView.addSubview(engine.view)
-        engine.morph(to: layout.spec(for: state), motion: .none)
-        UserDefaults.standard.set(kind.rawValue, forKey: DebugDefaults.engine)
+    public func close() {
+        removeMonitors()
+        hoverTask?.cancel()
+        collapseTask?.cancel()
+        sensor.orderOut(nil)
+        stage.orderOut(nil)
     }
 
-    public func setShowsOutline(_ on: Bool) {
-        showsOutline = on
-        engine.showsOutline = on
+    var windowNumbers: [Int] { [sensor.windowNumber, stage.windowNumber] }
+
+    // MARK: - External inputs
+
+    /// Hide on this display (full-screen app, pill crowded out). Free while hidden.
+    public func setSuppressed(_ on: Bool) {
+        guard on != suppressed else { return }
+        suppressed = on
+        if on {
+            if machine.state != .dormant { apply(machine.handle(.escape)) }
+            sensor.orderOut(nil)
+            stage.orderOut(nil)
+        } else {
+            show()
+        }
     }
 
-    /// Screenshot verification only. Normal builds keep the island out of every capture.
+    public func setFullScreenBehavior(_ show: Bool) {
+        let b = IslandPanel.behavior(showInFullScreen: show)
+        sensor.collectionBehavior = b
+        stage.collectionBehavior = b
+    }
+
+    public func setExpandTrigger(_ t: ExpandTrigger) {
+        machine.handle(.setExpandTrigger(t))
+    }
+
+    public func setPaused(_ paused: Bool) { apply(machine.handle(.setPaused(paused))) }
+
+    public func handle(_ event: IslandEvent) { apply(machine.handle(event)) }
+
+    /// New arbiter output: update ears, bubbles and panel, and settle into the right rest state.
+    public func activitiesChanged(_ result: ArbiterResult, showBubbles: Bool) {
+        content.model.activities = result
+        let visible = machine.state == .compact
+        surface.setCompactContent(result.primary, visible: visible)
+        surface.setBubbles(result.bubbles, visible: visible && showBubbles)
+        apply(machine.handle(.primaryActivityChanged(present: result.primary != nil)))
+        updateSensorFrame()
+        updateAccessibility()
+    }
+
+    public func showPeek(_ activity: Activity) {
+        if machine.state == .peek {
+            content.model.mode = .peek(activity)
+        } else {
+            peekActivity = activity
+            apply(machine.handle(.peekStarted))
+        }
+        NSAccessibility.post(element: sensor.sensorView, notification: .announcementRequested,
+                             userInfo: [.announcement: [activity.title, activity.subtitle].compactMap { $0 }.joined(separator: ", "),
+                                        .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+    }
+
+    public func endPeek() { apply(machine.handle(.peekEnded)) }
+    private var peekActivity: Activity?
+
+    public var showsOutline: Bool {
+        get { surface.showsOutline }
+        set { surface.showsOutline = newValue }
+    }
+
     public func setAllowsCapture(_ on: Bool) {
-        allowsCapture = on
         let t: NSWindow.SharingType = on ? .readOnly : .none
         stage.sharingType = t
         sensor.sharingType = t
     }
 
-    // MARK: - State
+    /// Screen geometry changed (resolution, arrangement, menu bar auto-hide).
+    public func updateGeometry(screen: NSScreen) {
+        let newLayout = IslandLayout(notch: NotchGeometry.compute(for: ScreenMetrics(screen: screen)))
+        guard newLayout != layout else { return }
+        layout = newLayout
+        stage.setFrame(Self.stageFrame(for: layout), display: false)
+        stage.stageView.frame = CGRect(origin: .zero, size: layout.stageSize)
+        surface.backingScale = screen.backingScaleFactor
+        surface.update(layout: layout, state: machine.state)
+        content.update(layout: layout)
+        refreshPillPlacement()
+        updateSensorFrame()
+    }
 
-    public func transition(to target: IslandState, motion override: MorphMotion? = nil) {
-        guard target != state else { return }
-        let from = state
-        state = target
-        let motion: MorphMotion = override ?? (NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-            ? .reduced
-            : .spring(MotionTokens.spring(from: from, to: target)))
-        signposter.emitEvent("Morph", "\(from.rawValue, privacy: .public) → \(target.rawValue, privacy: .public)")
-        engine.morph(to: layout.spec(for: target), motion: motion)
-
-        if target == .dormant {
-            stage.ignoresMouseEvents = true
-            removeMonitors()
-            cancelCollapse()
-        } else if from == .dormant {
-            installMonitors()
-            updateMouseCapture(at: NSEvent.mouseLocation)
+    /// The pill shrinks or hides around menu-bar items (queried when it's about to matter).
+    func refreshPillPlacement() {
+        guard layout.notch.kind == .pill, let screen = NSScreen.screens.first(where: { ScreenMetrics(screen: $0).displayID == displayID }) else { return }
+        let base = NotchGeometry.compute(for: ScreenMetrics(screen: screen))
+        if let placed = base.placed(avoiding: ScreenQueries.menuBarObstructions(on: screen)) {
+            pillBlocked = false
+            if placed != layout.notch {
+                layout = IslandLayout(notch: placed)
+                surface.update(layout: layout, state: machine.state)
+                content.update(layout: layout)
+            }
+        } else {
+            pillBlocked = true
         }
     }
 
-    // MARK: - Input
+    // MARK: - Transitions
+
+    private func apply(_ t: IslandTransition?) {
+        guard let t else { return }
+        signposter.emitEvent("Morph", "\(t.from.rawValue, privacy: .public) → \(t.to.rawValue, privacy: .public)")
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let velocity: Double? = { if case .gesture = t.origin { return t.initialVelocity } else { return nil } }()
+        if layout.notch.kind == .pill, t.from == .dormant { refreshPillPlacement() }
+        if pillBlocked, t.to != .dormant, t.from == .dormant { stage.orderFrontRegardless() }
+
+        surface.morph(to: t.to, token: t.spring, velocity: velocity, reduceMotion: reduce)
+        let result = delegate?.arbiterResult ?? .empty
+        surface.setCompactContent(result.primary, visible: t.to == .compact)
+        surface.setBubbles(result.bubbles, visible: t.to == .compact && (delegate?.preferences.showSideBubbles ?? true))
+        surface.setCompactOffset(0, animated: false)
+
+        let target = surface.spec(for: t.to)
+        switch t.to {
+        case .expanded:
+            content.show(.expanded, shape: target, token: t.spring, velocity: velocity ?? 0, reduceMotion: reduce)
+        case .peek:
+            if let a = peekActivity { content.show(.peek(a), shape: target, token: t.spring, velocity: 0, reduceMotion: reduce) }
+        case .dormant, .compact:
+            content.hide(shape: target, token: t.spring, reduceMotion: reduce)
+        }
+
+        if t.to == .expanded || t.to == .peek {
+            installMonitors()
+            updateMouseCapture(at: NSEvent.mouseLocation)
+        } else {
+            removeMonitors()
+            cancelCollapse()
+            stage.ignoresMouseEvents = true
+            hoverTask?.cancel()
+        }
+        updateSensorFrame()
+        updateAccessibility()
+        if t.to == .dormant, pillBlocked { stage.orderOut(nil); sensor.orderOut(nil) }
+        delegate?.island(self, didTransition: t)
+    }
+
+    // MARK: - Pointer
 
     private func wireInput() {
         let sv = sensor.sensorView
-        sv.onEnter = { [weak self] in self?.pointerEnteredSensor() }
-        sv.onExit = { [weak self] in self?.pointerMoved(to: NSEvent.mouseLocation) }
+        sv.onEnter = { [weak self] e in self?.pointerEnteredSensor(e) }
+        sv.onMove = { [weak self] e in self?.recordMove(e) }
+        sv.onExit = { [weak self] in self?.pointerExitedSensor() }
         sv.onMouseDown = { [weak self] in self?.pressed() }
-        sv.onRightMouseDown = { [weak self] e in self?.showMenu(for: e, in: sv) }
-        stage.stageView.onMouseDown = { [weak self] in self?.pressed() }
-        stage.stageView.onRightMouseDown = { [weak self] e in
-            guard let self else { return }
-            self.showMenu(for: e, in: self.stage.stageView)
+        sv.onRightMouseDown = { [weak self] e in self?.showMenu(e, in: sv) }
+        sv.onScroll = { [weak self] e in self?.scroll(e) }
+        let st = stage.stageView
+        st.onMouseDown = { [weak self] in self?.pressed() }
+        st.onRightMouseDown = { [weak self] e in self?.showMenu(e, in: st) }
+        st.onScroll = { [weak self] e in self?.scroll(e) }
+    }
+
+    private func recordMove(_ e: NSEvent) {
+        moves.append((e.timestamp, NSEvent.mouseLocation))
+        if moves.count > 6 { moves.removeFirst(moves.count - 6) }
+    }
+
+    private func pointerEnteredSensor(_ e: NSEvent) {
+        cancelCollapse()
+        moves.removeAll()
+        recordMove(e)
+        guard machine.state != .expanded else { return }
+        scheduleHoverCheck(after: Self.hoverDwell)
+    }
+
+    private func pointerExitedSensor() {
+        if machine.state != .expanded && machine.state != .peek { hoverTask?.cancel() }
+    }
+
+    /// Hover intent: dwell **and** slow down. A fast pointer reschedules instead of opening.
+    private func scheduleHoverCheck(after delay: Duration) {
+        hoverTask?.cancel()
+        hoverTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self, !Task.isCancelled else { return }
+            let p = NSEvent.mouseLocation
+            guard self.sensor.frame.contains(p) || (self.machine.state == .peek && self.isInsideIsland(p)) else { return }
+            if self.pointerSpeed() > Self.hoverMaxSpeed {
+                self.scheduleHoverCheck(after: .milliseconds(60))
+            } else {
+                self.apply(self.machine.handle(.hoverIntent))
+            }
         }
     }
 
-    private func pointerEnteredSensor() {
-        cancelCollapse()
-        guard state == .dormant else { return }
-        hoverIntentTask?.cancel()
-        hoverIntentTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: Self.hoverIntentDelay)
-            guard let self, !Task.isCancelled, self.state == .dormant,
-                  self.layout.notch.rect.contains(NSEvent.mouseLocation) else { return }
-            self.transition(to: .compact)
-        }
+    /// Points per second over the most recent ~50 ms of movement (0 if the pointer is resting).
+    private func pointerSpeed() -> CGFloat {
+        let now = ProcessInfo.processInfo.systemUptime
+        let recent = moves.filter { now - $0.t < 0.06 }
+        guard let first = recent.first, let last = recent.last, last.t > first.t else { return 0 }
+        return hypot(last.p.x - first.p.x, last.p.y - first.p.y) / CGFloat(last.t - first.t)
     }
 
     private func pressed() {
-        hoverIntentTask?.cancel()
+        hoverTask?.cancel()
         cancelCollapse()
-        if state != .expanded { transition(to: .expanded) }
+        apply(machine.handle(.press))
     }
 
-    /// Monitors exist only while the island is not Dormant, so they cost nothing at rest.
+    /// Monitors only exist while Expanded or Peek (transient), so they cost nothing at rest.
     private func installMonitors() {
         guard monitors.isEmpty else { return }
         let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
@@ -155,11 +307,10 @@ public final class IslandController {
             MainActor.assumeIsolated { self?.pointerMoved(to: NSEvent.mouseLocation) }
             return e
         }) { monitors.append(m) }
-        // A click anywhere else collapses immediately.
         if let m = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.benchmark == nil else { return }
-                if !self.isInsideIsland(NSEvent.mouseLocation) { self.transition(to: .dormant) }
+                guard let self, !self.isInsideIsland(NSEvent.mouseLocation) else { return }
+                self.apply(self.machine.handle(.clickOutside))
             }
         }) { monitors.append(m) }
     }
@@ -167,36 +318,212 @@ public final class IslandController {
     private func removeMonitors() {
         monitors.forEach(NSEvent.removeMonitor)
         monitors.removeAll()
+        setPointerInside(false)
     }
 
     private func pointerMoved(to p: CGPoint) {
-        guard state != .dormant else {
-            if !layout.notch.rect.contains(p) { hoverIntentTask?.cancel() }
-            return
-        }
         updateMouseCapture(at: p)
-        guard benchmark == nil else { return }
-        if isInsideIsland(p) {
+        let inside = isInsideIsland(p)
+        setPointerInside(inside)
+        guard gesture == nil else { return }
+        if machine.state == .peek, inside, hoverTask == nil || hoverTask!.isCancelled {
+            scheduleHoverCheck(after: Self.hoverDwell)
+        }
+        guard machine.state == .expanded else { return }
+        if inside {
             cancelCollapse()
         } else if collapseTask == nil {
             collapseTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: Self.collapseGrace)
                 guard let self, !Task.isCancelled else { return }
                 self.collapseTask = nil
-                if !self.isInsideIsland(NSEvent.mouseLocation) { self.transition(to: .dormant) }
+                if !self.isInsideIsland(NSEvent.mouseLocation) { self.apply(self.machine.handle(.pointerLeft)) }
             }
         }
     }
 
-    /// Only the shape captures clicks; everywhere else in the stage they fall through to the app below.
+    private func setPointerInside(_ inside: Bool) {
+        guard inside != pointerInside else { return }
+        pointerInside = inside
+        delegate?.island(self, pointerInside: inside)
+    }
+
+    /// Only the shape captures clicks; elsewhere in the stage they fall through to the app below.
     private func updateMouseCapture(at p: CGPoint) {
-        let inside = state != .dormant && isInsideIsland(p)
+        let inside = (machine.state == .expanded || machine.state == .peek) && isInsideIsland(p)
         if stage.ignoresMouseEvents == inside { stage.ignoresMouseEvents = !inside }
     }
 
     private func cancelCollapse() {
         collapseTask?.cancel()
         collapseTask = nil
+    }
+
+    // MARK: - Trackpad gestures (§4.2)
+
+    private struct Gesture {
+        var startState: IslandState
+        var axis: Axis?
+        var dx: CGFloat = 0
+        var dy: CGFloat = 0
+        var samples: [(t: TimeInterval, dx: CGFloat, dy: CGFloat)] = []
+        var canCycle: Bool = false
+        enum Axis { case horizontal, vertical }
+
+        /// Finger velocity in points per second over the last 100 ms.
+        var velocity: CGVector {
+            guard let last = samples.last, let first = samples.first(where: { last.t - $0.t < 0.1 }), last.t > first.t else { return .zero }
+            let dt = CGFloat(last.t - first.t)
+            return CGVector(dx: (last.dx - first.dx) / dt, dy: (last.dy - first.dy) / dt)
+        }
+    }
+
+    static let axisLock: CGFloat = 10
+    static let commitFraction: CGFloat = 0.35
+    static let commitVelocity: CGFloat = 600
+    static let cycleDistance: CGFloat = 28
+
+    private func scroll(_ e: NSEvent) {
+        guard e.hasPreciseScrollingDeltas, e.momentumPhase.isEmpty else { return }
+        // Physical finger direction, independent of the natural-scrolling setting.
+        let sign: CGFloat = e.isDirectionInvertedFromDevice ? 1 : -1
+        let fx = e.scrollingDeltaX * sign
+        let fy = e.scrollingDeltaY * sign
+        if e.phase.contains(.began) {
+            hoverTask?.cancel()
+            gesture = Gesture(startState: machine.state)
+        }
+        guard var g = gesture else { return }
+        if e.phase.contains(.changed) || e.phase.contains(.began) {
+            g.dx += fx
+            g.dy += fy
+            g.samples.append((e.timestamp, g.dx, g.dy))
+            if g.samples.count > 12 { g.samples.removeFirst() }
+            if g.axis == nil, hypot(g.dx, g.dy) > Self.axisLock {
+                g.axis = abs(g.dx) > abs(g.dy) ? .horizontal : .vertical
+                if g.axis == .horizontal {
+                    g.canCycle = g.startState == .compact && (delegate?.island(self, canCycleForward: g.dx < 0) ?? false)
+                }
+            }
+            gesture = g
+            track(g)
+        }
+        if e.phase.contains(.ended) || e.phase.contains(.cancelled) {
+            gesture = nil
+            release(g, cancelled: e.phase.contains(.cancelled))
+        }
+    }
+
+    private func track(_ g: Gesture) {
+        switch g.axis {
+        case .vertical?:
+            surface.track(trackedSpec(g))
+        case .horizontal?:
+            guard g.startState == .compact else { return }
+            let x = g.canCycle ? (abs(g.dx) < 40 ? g.dx : (g.dx < 0 ? -1 : 1) * (40 + rubberBand(abs(g.dx) - 40, dimension: 30)))
+                               : rubberBand(g.dx, dimension: 24)
+            surface.setCompactOffset(x, animated: false)
+        case nil:
+            break
+        }
+    }
+
+    /// The live shape for a vertical drag: 1:1 toward the next state, rubber-banded past the ends.
+    private func trackedSpec(_ g: Gesture) -> IslandShapeSpec {
+        let rest = surface.spec(for: g.startState)
+        let expanded = surface.spec(for: .expanded)
+        let restState = machine.restState
+        if g.startState != .expanded {
+            if g.dy >= 0 {
+                let dist = max(1, expanded.height - rest.height)
+                if g.dy <= dist { return rest.interpolated(to: expanded, fraction: g.dy / dist) }
+                var s = expanded
+                s.height += rubberBand(g.dy - dist, dimension: 40)
+                return s
+            }
+            let dormant = surface.spec(for: .dormant)
+            if g.startState == .compact {
+                return rest.interpolated(to: dormant, fraction: min(1, -g.dy / 60))
+            }
+            var s = rest
+            s.height -= rubberBand(-g.dy, dimension: 8)
+            return s
+        }
+        let back = surface.spec(for: restState)
+        if g.dy <= 0 {
+            let dist = max(1, expanded.height - back.height)
+            if -g.dy <= dist { return expanded.interpolated(to: back, fraction: -g.dy / dist) }
+            return back
+        }
+        var s = expanded
+        let stretch = rubberBand(g.dy, dimension: 40)
+        s.height += stretch
+        s.bodyWidth += stretch * 0.4
+        return s
+    }
+
+    private func release(_ g: Gesture, cancelled: Bool) {
+        let v = g.velocity
+        switch g.axis {
+        case .vertical?:
+            let current = surface.currentSpec
+            func toward(_ target: IslandState) -> Double {
+                // CA initial velocity: fractions of the remaining distance per second.
+                let remaining = surface.spec(for: target).height - current.height
+                guard abs(remaining) > 1 else { return 0 }
+                return Double(max(-20, min(20, v.dy / remaining)))
+            }
+            let rest = surface.spec(for: g.startState)
+            if g.startState != .expanded {
+                let dist = max(1, surface.spec(for: .expanded).height - rest.height)
+                if !cancelled, g.dy > 0, g.dy / dist > Self.commitFraction || v.dy > Self.commitVelocity {
+                    haptic()
+                    apply(machine.handle(.pullDown(velocity: toward(.expanded))))
+                } else if !cancelled, g.startState == .compact, g.dy < 0, -g.dy > 30 || v.dy < -Self.commitVelocity {
+                    haptic()
+                    surface.morph(to: .compact, token: MotionTokens.islandCollapse, velocity: 0)
+                    delegate?.islandDismissPrimary(self)
+                } else {
+                    surface.morph(to: g.startState, token: MotionTokens.islandFling, velocity: toward(g.startState))
+                }
+            } else {
+                let back = surface.spec(for: machine.restState)
+                let dist = max(1, surface.spec(for: .expanded).height - back.height)
+                if !cancelled, g.dy < 0, -g.dy / dist > Self.commitFraction || v.dy < -Self.commitVelocity {
+                    haptic()
+                    apply(machine.handle(.swipeUp(velocity: toward(machine.restState))))
+                } else {
+                    surface.morph(to: .expanded, token: MotionTokens.islandFling, velocity: toward(.expanded))
+                }
+            }
+        case .horizontal?:
+            guard g.startState == .compact else { return }
+            let forward = g.dx < 0
+            if !cancelled, g.canCycle, abs(g.dx) > Self.cycleDistance || abs(v.dx) > Self.commitVelocity {
+                haptic()
+                delegate?.island(self, cycleForward: forward)
+                // The new activity slides in from the side the finger came from.
+                surface.setCompactOffset(forward ? 24 : -24, animated: false)
+                surface.setCompactOffset(0, animated: true, token: MotionTokens.islandFling, velocity: 0)
+            } else {
+                let offset = Double(abs(g.dx)) > 1 ? Double(-v.dx / g.dx) : 0
+                surface.setCompactOffset(0, animated: true, token: MotionTokens.islandFling, velocity: max(-20, min(20, offset)))
+            }
+        case nil:
+            break
+        }
+    }
+
+    private func haptic() {
+        guard delegate?.preferences.hapticsEnabled ?? true else { return }
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
+
+    // MARK: - Menu
+
+    private func showMenu(_ event: NSEvent, in view: NSView) {
+        guard let menu = delegate?.islandMenu(self) else { return }
+        NSMenu.popUpContextMenu(menu, with: event, for: view)
     }
 
     // MARK: - Geometry
@@ -207,104 +534,45 @@ public final class IslandController {
                       width: size.width, height: size.height)
     }
 
-    /// Hit test against the *target* shape for the current state (what the user is aiming at).
-    private func shapeContains(stagePoint p: CGPoint) -> Bool {
-        let path = IslandPathBuilder.path(for: layout.spec(for: state), centerX: layout.stageSize.width / 2)
-        return path.contains(p)
+    /// Hit test against the target shape for the current state (what the user is aiming at).
+    private func stageContains(_ p: CGPoint) -> Bool {
+        let spec = surface.spec(for: machine.state)
+        return IslandPathBuilder.path(for: spec, centerX: layout.stageSize.width / 2).contains(p)
     }
 
-    /// Global (y-up) point → inside the island (or the notch itself, which is always "ours").
-    private func isInsideIsland(_ p: CGPoint) -> Bool {
+    func isInsideIsland(_ p: CGPoint) -> Bool {
         if layout.notch.rect.contains(p) { return true }
         let f = stage.frame
-        return shapeContains(stagePoint: CGPoint(x: p.x - f.minX, y: f.maxY - p.y))
+        return stageContains(CGPoint(x: p.x - f.minX, y: f.maxY - p.y))
     }
 
-    private func screenParametersChanged() {
-        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
-        let newLayout = IslandLayout(notch: NotchGeometry.compute(for: ScreenMetrics(screen: screen)))
-        guard newLayout != layout else { return }
-        layout = newLayout
-        sensor.setFrame(layout.notch.rect, display: false)
-        stage.setFrame(Self.stageFrame(for: layout), display: false)
-        engine.view.removeFromSuperview()
-        engine = makeMorphEngine(engineKind, size: layout.stageSize, scale: screen.backingScaleFactor)
-        engine.showsOutline = showsOutline
-        stage.stageView.frame = CGRect(origin: .zero, size: layout.stageSize)
-        stage.stageView.addSubview(engine.view)
-        engine.morph(to: layout.spec(for: state), motion: .none)
-    }
-
-    // MARK: - Debug menu
-
-    private func showMenu(for event: NSEvent, in view: NSView) {
-        let menu = NSMenu()
-        let header = NSMenuItem(title: "Morph engine", action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-        for kind in MorphEngineKind.allCases {
-            let item = ClosureMenuItem(title: kind.displayName) { [weak self] in self?.setEngine(kind) }
-            item.state = kind == engineKind ? .on : .off
-            menu.addItem(item)
-        }
-        menu.addItem(.separator())
-        let outline = ClosureMenuItem(title: "Show outline") { [weak self] in
-            guard let self else { return }
-            self.setShowsOutline(!self.showsOutline)
-        }
-        outline.state = showsOutline ? .on : .off
-        menu.addItem(outline)
-        let capture = ClosureMenuItem(title: "Allow screen capture") { [weak self] in
-            guard let self else { return }
-            self.setAllowsCapture(!self.allowsCapture)
-        }
-        capture.state = allowsCapture ? .on : .off
-        menu.addItem(capture)
-        menu.addItem(.separator())
-        menu.addItem(ClosureMenuItem(title: "Quit Zenith") { [weak self] in self?.onQuit?() })
-        NSMenu.popUpContextMenu(menu, with: event, for: view)
-    }
-
-    // MARK: - Benchmark driver (measurement only; never runs unless asked for at launch)
-
-    /// Cycles Dormant → Compact → Expanded → Compact → Dormant `cycles` times, one transition every
-    /// `interval`. An interval shorter than the spring's settle time exercises retargeting.
-    public func runBenchmark(cycles: Int, interval: Duration, then done: @escaping @MainActor () -> Void) {
-        let sequence: [IslandState] = [.compact, .expanded, .compact, .dormant]
-        benchmark = Task { @MainActor [weak self] in
-            guard let signposter = self?.signposter else { return }
-            let run = signposter.beginInterval("Benchmark")
-            for _ in 0..<cycles {
-                for s in sequence {
-                    guard let self, !Task.isCancelled else { return }
-                    self.transition(to: s)
-                    try? await Task.sleep(for: interval)
-                }
+    /// At rest the sensor covers exactly what's drawn: the notch when Dormant, the island and its
+    /// bubbles when Compact. Nothing beside it in the menu bar is ever blocked.
+    private func updateSensorFrame() {
+        var r = layout.notch.rect
+        if machine.state == .compact || machine.restState == .compact && machine.state != .dormant {
+            let s = surface.spec(for: .compact)
+            r = CGRect(x: layout.notch.midX - s.topWidth / 2, y: r.minY, width: s.topWidth, height: r.height)
+            let bubbles = delegate?.arbiterResult.bubbles.count ?? 0
+            if bubbles > 0, delegate?.preferences.showSideBubbles ?? true {
+                let d = layout.bubbleDiameter
+                r.size.width += CGFloat(min(bubbles, 2)) * (d + IslandLayout.bubbleGap) + IslandLayout.bubbleGap
             }
-            signposter.endInterval("Benchmark", run)
-            self?.benchmark = nil
-            done()
         }
-    }
-}
-
-enum DebugDefaults {
-    static let engine = "ZenithMorphEngine"
-}
-
-/// NSMenuItem that runs a closure (keeps the debug menu free of @objc selector plumbing).
-@MainActor
-private final class ClosureMenuItem: NSMenuItem {
-    private let handler: @MainActor () -> Void
-
-    init(title: String, handler: @escaping @MainActor () -> Void) {
-        self.handler = handler
-        super.init(title: title, action: #selector(run), keyEquivalent: "")
-        target = self
+        r = r.pixelAligned(scale: stage.backingScaleFactor)
+        if sensor.frame != r { sensor.setFrame(r, display: false) }
     }
 
-    @available(*, unavailable)
-    required init(coder: NSCoder) { fatalError() }
-
-    @objc private func run() { handler() }
+    private func updateAccessibility() {
+        let primary = delegate?.arbiterResult.primary
+        let text: String
+        switch machine.state {
+        case .dormant: text = "Zenith island"
+        case .compact: text = "Zenith island, \(primary?.title ?? "live activity")\(primary?.trailingText.map { ", \($0)" } ?? "")"
+        case .peek: text = "Zenith island, \(peekActivity?.title ?? "alert")"
+        case .expanded: text = "Zenith island, open"
+        }
+        sensor.sensorView.accessibilityText = text
+        stage.stageView.accessibilityText = text
+    }
 }

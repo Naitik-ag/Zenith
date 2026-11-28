@@ -1,0 +1,252 @@
+import AppKit
+import IslandCore
+import QuartzCore
+
+/// Motion for content inside the island (PLAN.md §8): enter 220 ms ease-out-strong, 40 ms after the
+/// shape starts; exit 120 ms ease-out, all at once. Opacity and scale only, both composited by the
+/// render server. (The 3pt → 0 blur from §8 is left out: a layer blur filter would make the app
+/// render content every frame.)
+@MainActor
+enum ContentMotion {
+    static let enterDuration: CFTimeInterval = 0.22
+    static let enterDelay: CFTimeInterval = 0.04
+    static let exitDuration: CFTimeInterval = 0.12
+    static let easeOutStrong = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
+    static let easeOut = CAMediaTimingFunction(name: .easeOut)
+
+    /// Fades a layer in (and scales 0.96 → 1) or out. Model values are set; the animation is visual.
+    @MainActor
+    static func set(_ layer: CALayer, visible: Bool, scale: Bool = true) {
+        let target: Float = visible ? 1 : 0
+        guard layer.opacity != target || layer.animation(forKey: "content.opacity") != nil else { return }
+        let from = layer.presentation()?.opacity ?? layer.opacity
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.opacity = target
+        let a = CABasicAnimation(keyPath: "opacity")
+        a.fromValue = from
+        a.toValue = target
+        if visible {
+            a.beginTime = CACurrentMediaTime() + enterDelay
+            a.fillMode = .backwards
+            a.duration = enterDuration
+            a.timingFunction = easeOutStrong
+        } else {
+            a.duration = exitDuration
+            a.timingFunction = easeOut
+        }
+        layer.add(a, forKey: "content.opacity")
+        if visible, scale {
+            let s = CABasicAnimation(keyPath: "transform.scale")
+            s.fromValue = 0.96
+            s.toValue = 1
+            s.beginTime = a.beginTime
+            s.fillMode = .backwards
+            s.duration = enterDuration
+            s.timingFunction = easeOutStrong
+            s.isAdditive = false
+            layer.add(s, forKey: "content.scale")
+        }
+        CATransaction.commit()
+    }
+}
+
+/// Renders an SF Symbol to a white template image for a CALayer (no SwiftUI on the compact path).
+@MainActor
+enum SymbolImage {
+    private static var cache: [String: CGImage] = [:]
+
+    static func make(_ name: String, pointSize: CGFloat, weight: NSFont.Weight = .semibold, scale: CGFloat) -> CGImage? {
+        let key = "\(name)|\(pointSize)|\(weight.rawValue)|\(scale)"
+        if let c = cache[key] { return c }
+        let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
+            .applying(.init(paletteColors: [.white]))
+        guard let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config) else { return nil }
+        var rect = CGRect(origin: .zero, size: img.size)
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(ceil(rect.width * scale)), pixelsHigh: Int(ceil(rect.height * scale)),
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        guard let rep else { return nil }
+        rep.size = rect.size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        img.draw(in: rect)
+        NSGraphicsContext.restoreGraphicsState()
+        rect = .zero
+        let cg = rep.cgImage
+        if cache.count > 64 { cache.removeAll() }
+        cache[key] = cg
+        return cg
+    }
+}
+
+/// The compact "ears": the primary activity's glyph left of the camera and its status (text or
+/// symbol) to the right. On a pill (no camera) both sit inside the pill.
+final class CompactContentLayer: CALayer {
+    private let leading = CALayer()
+    private let trailingIcon = CALayer()
+    private let trailingText = CATextLayer()
+    private var size = CGSize.zero
+    private var earWidth: CGFloat?
+
+    nonisolated(unsafe) static let font: NSFont = {
+        let base = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        let rounded = base.fontDescriptor.withDesign(.rounded) ?? base.fontDescriptor
+        let digits = rounded.addingAttributes([.featureSettings: [[
+            NSFontDescriptor.FeatureKey.typeIdentifier: kNumberSpacingType,
+            NSFontDescriptor.FeatureKey.selectorIdentifier: kMonospacedNumbersSelector,
+        ]]])
+        return NSFont(descriptor: digits, size: 13) ?? base
+    }()
+
+    override init() {
+        super.init()
+        actions = layerNoActions()
+        opacity = 0
+        for l in [leading, trailingIcon] {
+            l.actions = layerNoActions()
+            l.contentsGravity = .resizeAspect
+        }
+        trailingText.actions = layerNoActions()
+        trailingText.font = Self.font
+        trailingText.fontSize = 13
+        trailingText.foregroundColor = CGColor(gray: 1, alpha: 1)
+        trailingText.alignmentMode = .center
+        trailingText.truncationMode = .end
+        addSublayer(leading)
+        addSublayer(trailingIcon)
+        addSublayer(trailingText)
+    }
+
+    override init(layer: Any) { super.init(layer: layer) }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    @MainActor
+    func set(activity: Activity?, scale: CGFloat) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for l in [leading, trailingIcon, trailingText] as [CALayer] { l.contentsScale = scale }
+        leading.contents = activity.flatMap { SymbolImage.make($0.symbol, pointSize: 14, scale: scale) }
+        if let text = activity?.trailingText {
+            trailingText.string = text
+            trailingText.isHidden = false
+            trailingIcon.isHidden = true
+        } else {
+            trailingText.isHidden = true
+            trailingIcon.isHidden = activity?.trailingSymbol == nil
+            trailingIcon.contents = activity?.trailingSymbol.flatMap { SymbolImage.make($0, pointSize: 13, scale: scale) }
+        }
+        CATransaction.commit()
+    }
+
+    func layout(width: CGFloat, height: CGFloat, earWidth: CGFloat?) {
+        size = CGSize(width: width, height: height)
+        self.earWidth = earWidth
+        let icon: CGFloat = 18
+        let ear = earWidth ?? min(44, width / 3)
+        // Ears: centre the glyphs in the 40pt strips either side of the camera (or inside the pill).
+        let inset: CGFloat = earWidth == nil ? 10 : 2
+        leading.frame = CGRect(x: inset + (ear - icon) / 2, y: (height - icon) / 2, width: icon, height: icon)
+        trailingIcon.frame = CGRect(x: width - inset - ear + (ear - icon) / 2, y: (height - icon) / 2, width: icon, height: icon)
+        let textHeight = ceil(Self.font.ascender - Self.font.descender) + 1
+        trailingText.frame = CGRect(x: width - inset - ear - 2, y: (height - textHeight) / 2, width: ear + 4, height: textHeight)
+    }
+
+    @MainActor
+    func setVisible(_ visible: Bool) { ContentMotion.set(self, visible: visible) }
+}
+
+/// A side bubble: a small black circle beside the island with the activity's glyph.
+final class BubbleLayer: CAShapeLayer {
+    private let icon = CALayer()
+    private let diameter: CGFloat
+
+    init(diameter: CGFloat) {
+        self.diameter = diameter
+        super.init()
+        actions = layerNoActions()
+        bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
+        path = CGPath(ellipseIn: bounds, transform: nil)
+        fillColor = CGColor(gray: 0, alpha: 1)
+        icon.actions = layerNoActions()
+        icon.contentsGravity = .resizeAspect
+        let s = diameter * 0.5
+        icon.frame = CGRect(x: (diameter - s) / 2, y: (diameter - s) / 2, width: s, height: s)
+        addSublayer(icon)
+    }
+
+    override init(layer: Any) {
+        diameter = (layer as? BubbleLayer)?.diameter ?? 0
+        super.init(layer: layer)
+    }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    @MainActor
+    func set(activity: Activity, scale: CGFloat) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        contentsScale = scale
+        icon.contentsScale = scale
+        icon.contents = SymbolImage.make(activity.symbol, pointSize: 11, scale: scale)
+        CATransaction.commit()
+    }
+
+    /// Springs in from 0.6 (nothing scales from 0, §8).
+    @MainActor
+    func enter() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let a = CASpringAnimation(keyPath: "transform.scale")
+        let t = MotionTokens.islandPeek
+        a.mass = t.mass; a.stiffness = t.stiffness; a.damping = t.damping
+        a.fromValue = 0.6; a.toValue = 1
+        a.duration = a.settlingDuration
+        add(a, forKey: "enter.scale")
+        let o = CABasicAnimation(keyPath: "opacity")
+        o.fromValue = 0; o.toValue = 1
+        o.duration = ContentMotion.enterDuration
+        o.timingFunction = ContentMotion.easeOutStrong
+        add(o, forKey: "enter.opacity")
+        CATransaction.commit()
+    }
+
+    @MainActor
+    func exit() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak self] in MainActor.assumeIsolated { self?.removeFromSuperlayer() } }
+        opacity = 0
+        let o = CABasicAnimation(keyPath: "opacity")
+        o.fromValue = 1; o.toValue = 0
+        o.duration = ContentMotion.exitDuration
+        o.timingFunction = ContentMotion.easeOut
+        add(o, forKey: "exit")
+        CATransaction.commit()
+    }
+
+    @MainActor
+    func move(to p: CGPoint) {
+        guard position != p else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let from = presentation()?.position ?? position
+        position = p
+        let a = CASpringAnimation(keyPath: "position")
+        let t = MotionTokens.islandPeek
+        a.mass = t.mass; a.stiffness = t.stiffness; a.damping = t.damping
+        a.fromValue = NSValue(point: from); a.toValue = NSValue(point: p)
+        a.duration = a.settlingDuration
+        add(a, forKey: "move")
+        CATransaction.commit()
+    }
+}
+
+/// Layer actions that disable implicit animations (every animation in the island is explicit).
+func layerNoActions() -> [String: CAAction] {
+    [
+        "path": NSNull(), "bounds": NSNull(), "position": NSNull(), "contents": NSNull(), "hidden": NSNull(),
+        "sublayers": NSNull(), "opacity": NSNull(), "transform": NSNull(), "string": NSNull(), "frame": NSNull(),
+        "cornerRadius": NSNull(),
+    ]
+}

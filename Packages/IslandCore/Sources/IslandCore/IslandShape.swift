@@ -52,7 +52,7 @@ public struct IslandLayout: Sendable, Equatable {
     public static let compactEarWidth: CGFloat = 40
     public static let compactCornerRadius: CGFloat = 10
     public static let peekExtraHeight: CGFloat = 26
-    public static let peekMinWidth: CGFloat = 300
+    public static let peekMinWidth: CGFloat = 380
     /// Side bubbles (secondary activities): circles just right of the compact island.
     public static let bubbleGap: CGFloat = 6
 

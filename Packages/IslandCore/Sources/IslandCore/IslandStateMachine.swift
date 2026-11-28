@@ -144,3 +144,13 @@ public struct IslandStateMachine: Sendable, Equatable {
         return t
     }
 }
+
+/// Where islands appear when more than one display is connected (PLAN.md §3.1).
+public enum DisplayMode: String, Sendable, CaseIterable, Codable {
+    /// Only on the display with the menu bar (System Settings › Displays › main display).
+    case mainScreen
+    /// One island per display.
+    case allScreens
+    /// One island that moves to the display you're working on (pointer or active app).
+    case followCursor
+}

@@ -1,0 +1,34 @@
+import SwiftUI
+
+/// Native design tokens from PLAN.md §5. Everything in the island's content reads from here.
+public enum IslandTokens {
+    public enum Color {
+        public static let base = SwiftUI.Color.black
+        public static let primary = SwiftUI.Color.white
+        public static let secondary = SwiftUI.Color.white.opacity(0.6)
+        public static let tertiary = SwiftUI.Color.white.opacity(0.16)
+        public static let separator = SwiftUI.Color.white.opacity(0.12)
+        /// Card fill on black; solid, so Reduce Transparency needs no special case in M1.
+        public static let card = SwiftUI.Color(white: 0.11)
+        public static let accent = SwiftUI.Color.accentColor
+    }
+
+    public enum Font {
+        public static let compact = SwiftUI.Font.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit()
+        public static let peek = SwiftUI.Font.system(size: 15, weight: .semibold)
+        public static let title = SwiftUI.Font.system(size: 17, weight: .semibold)
+        public static let body = SwiftUI.Font.system(size: 13)
+        public static let caption = SwiftUI.Font.system(size: 11, weight: .medium)
+    }
+
+    public enum Space {
+        public static let xs: CGFloat = 4
+        public static let s: CGFloat = 8
+        public static let m: CGFloat = 12
+        public static let l: CGFloat = 16
+        public static let xl: CGFloat = 24
+    }
+
+    /// Minimum hit target in the panel (§10).
+    public static let hitTarget: CGFloat = 28
+}
