@@ -21,3 +21,4 @@ Packages/*/Package.resolved
 # Local signing identity (see Config/Signing.xcconfig)
 Config/Local.xcconfig
 Config/Local.requirements
+*.profraw
