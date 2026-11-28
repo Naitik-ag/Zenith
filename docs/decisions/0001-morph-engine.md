@@ -70,6 +70,8 @@ our path builder. The path maths is cheap; the per-frame commit is what costs.
 
 ## Known gaps carried into M1
 
+> **Update (M1, ADR 0003):** the retarget hitches were not caused by retargeting. A sensor window was being resized mid-morph. Fixed, with 0 hitches at 200 ms. Velocity is now carried over on retarget, and the SwiftUI engine is deleted.
+
 - **Retarget hitches (CA).** Interrupting a morph 5× per second produced ~0.5 one-frame hitches per
   retarget. That's a stress case (real hover/click retargets are rarer), but §7 says 0 hitches.
   Fix candidates for M1: commit retargets on a display-link tick so the new animation lands before the
