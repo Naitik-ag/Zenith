@@ -1,0 +1,88 @@
+name: Zenith
+options:
+  bundleIdPrefix: dev.debz
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    ARCHS: "$(ARCHS_STANDARD)"           # universal: arm64 + x86_64
+    ONLY_ACTIVE_ARCH[config=Debug]: YES
+    # Ad-hoc signing: no Apple Developer account needed (PLAN.md §11).
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: YES
+    DEAD_CODE_STRIPPING: YES
+
+packages:
+  IslandCore:
+    path: Packages/IslandCore
+  IslandRender:
+    path: Packages/IslandRender
+  IslandUI:
+    path: Packages/IslandUI
+  Providers:
+    path: Packages/Providers
+  Platform:
+    path: Packages/Platform
+  ActivityAPI:
+    path: Packages/ActivityAPI
+
+targets:
+  Zenith:
+    type: application
+    platform: macOS
+    sources:
+      - App
+    dependencies:
+      - package: IslandCore
+      - package: IslandRender
+      - package: IslandUI
+      - package: Providers
+      - package: Platform
+      - package: ActivityAPI
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Zenith
+        CFBundleShortVersionString: "0.0.1"
+        CFBundleVersion: "1"
+        LSUIElement: true                 # agent app: no Dock icon, no menu bar
+        LSApplicationCategoryType: public.app-category.utilities
+        NSHumanReadableCopyright: "MIT License. Copyright © 2026 Debayan G and Zenith contributors."
+        NSPrincipalClass: NSApplication
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.debz.zenith
+        PRODUCT_NAME: Zenith
+        GENERATE_INFOPLIST_FILE: NO
+        ENABLE_APP_SANDBOX: NO            # private APIs + global monitors rule out the sandbox
+
+  ZenithTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Tests
+    dependencies:
+      - package: IslandCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.debz.zenith.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  Zenith:
+    build:
+      targets:
+        Zenith: all
+        ZenithTests: [test]
+    test:
+      targets:
+        - ZenithTests
+      gatherCoverageData: true
