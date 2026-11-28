@@ -40,7 +40,16 @@ targets:
     platform: macOS
     sources:
       - App
+      - path: Helpers/NowPlaying/nowplaying.pl
+        buildPhase: resources
     dependencies:
+      # Shipped (not linked): perl loads it from Contents/Resources.
+      - target: ZenithNowPlaying
+        link: false
+        embed: true
+        codeSign: true
+        copy:
+          destination: resources
       - package: IslandCore
       - package: IslandRender
       - package: IslandUI
@@ -57,12 +66,29 @@ targets:
         LSApplicationCategoryType: public.app-category.utilities
         NSHumanReadableCopyright: "MIT License. Copyright © 2026 Debayan G and Zenith contributors."
         NSPrincipalClass: NSApplication
+        NSBluetoothAlwaysUsageDescription: "Zenith shows your AirPods and headphones in the island when they connect, with their battery levels."
+        NSAppleEventsUsageDescription: "Zenith controls Music or Spotify from the island when its Now Playing helper isn't available."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.debz.zenith
         PRODUCT_NAME: Zenith
         GENERATE_INFOPLIST_FILE: NO
         ENABLE_APP_SANDBOX: NO            # private APIs + global monitors rule out the sandbox
+
+  # Loaded by /usr/bin/perl to read Now Playing (ADR 0002, Helpers/NowPlaying). Our own code, MIT.
+  ZenithNowPlaying:
+    type: library.dynamic
+    platform: macOS
+    sources:
+      - path: Helpers/NowPlaying/ZenithNowPlaying.m
+    settings:
+      base:
+        PRODUCT_NAME: ZenithNowPlaying
+        EXECUTABLE_PREFIX: lib
+        CLANG_ENABLE_OBJC_ARC: YES
+        DYLIB_INSTALL_NAME_BASE: "@rpath"
+        SKIP_INSTALL: YES
+        OTHER_LDFLAGS: ["-framework", "Foundation"]
 
   ZenithTests:
     type: bundle.unit-test
@@ -71,6 +97,7 @@ targets:
       - Tests
     dependencies:
       - package: IslandCore
+      - package: Providers
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.debz.zenith.tests

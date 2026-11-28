@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Priority classes from PLAN.md §6.2: critical alert > HUD > call > timer-ending > media > ambient.
@@ -22,9 +23,18 @@ public struct Activity: Identifiable, Sendable, Equatable {
     public var progress: Double?
     /// Last meaningful change; recency breaks priority ties.
     public var updatedAt: Date
+    /// Contextual accent for glyphs, bars and rings (album art colour, battery green…). nil = system accent.
+    public var tint: ActivityTint?
+    /// Square artwork (album art) shown instead of the glyph where there's room.
+    public var artwork: ActivityImage?
+    /// Present for Now Playing: drives the bars, the scrubber and the transport controls.
+    public var media: MediaState?
+    /// Present for level HUDs (volume, brightness, keyboard backlight): drawn as a bar with a value.
+    public var level: LevelState?
 
     public init(id: String, priority: ActivityPriority, title: String, subtitle: String? = nil, symbol: String,
-                trailingText: String? = nil, trailingSymbol: String? = nil, progress: Double? = nil, updatedAt: Date = .now) {
+                trailingText: String? = nil, trailingSymbol: String? = nil, progress: Double? = nil, updatedAt: Date = .now,
+                tint: ActivityTint? = nil, artwork: ActivityImage? = nil, media: MediaState? = nil, level: LevelState? = nil) {
         self.id = id
         self.priority = priority
         self.title = title
@@ -34,7 +44,123 @@ public struct Activity: Identifiable, Sendable, Equatable {
         self.trailingSymbol = trailingSymbol
         self.progress = progress
         self.updatedAt = updatedAt
+        self.tint = tint
+        self.artwork = artwork
+        self.media = media
+        self.level = level
     }
+}
+
+/// An sRGB colour that can cross actors and be compared (SwiftUI/AppKit colours can't, cheaply).
+public struct ActivityTint: Sendable, Equatable, Hashable, Codable {
+    public var red: Double, green: Double, blue: Double
+
+    public init(red: Double, green: Double, blue: Double) {
+        self.red = red; self.green = green; self.blue = blue
+    }
+
+    public static let green = ActivityTint(red: 0.20, green: 0.84, blue: 0.29)   // systemGreen (dark)
+    public static let orange = ActivityTint(red: 1.00, green: 0.62, blue: 0.04)  // systemOrange (dark)
+    public static let red = ActivityTint(red: 1.00, green: 0.27, blue: 0.23)     // systemRed (dark)
+    public static let yellow = ActivityTint(red: 1.00, green: 0.84, blue: 0.04)  // systemYellow (dark)
+}
+
+/// Artwork compared by identity, not by pixels, so re-arbitrating never hashes megabytes.
+public struct ActivityImage: Sendable, Equatable {
+    public let id: String
+    public let image: CGImage
+
+    public init(id: String, image: CGImage) {
+        self.id = id
+        self.image = image
+    }
+
+    public static func == (a: Self, b: Self) -> Bool { a.id == b.id }
+}
+
+/// Now Playing state. Elapsed time is extrapolated from `elapsedAt` while playing, so nothing ticks.
+public struct MediaState: Sendable, Equatable {
+    public var isPlaying: Bool
+    public var duration: TimeInterval?
+    public var elapsed: TimeInterval?
+    /// When `elapsed` was sampled.
+    public var elapsedAt: Date
+    public var rate: Double
+    /// Bundle identifier of the app that's playing (for its icon and "open app").
+    public var bundleID: String?
+    /// False when the source can't be controlled (fallback path without Automation permission).
+    public var canControl: Bool
+
+    public init(isPlaying: Bool, duration: TimeInterval? = nil, elapsed: TimeInterval? = nil, elapsedAt: Date = .now,
+                rate: Double = 1, bundleID: String? = nil, canControl: Bool = true) {
+        self.isPlaying = isPlaying
+        self.duration = duration
+        self.elapsed = elapsed
+        self.elapsedAt = elapsedAt
+        self.rate = rate
+        self.bundleID = bundleID
+        self.canControl = canControl
+    }
+
+    /// Playback position at `date`, clamped to the track.
+    public func position(at date: Date) -> TimeInterval? {
+        guard let elapsed else { return nil }
+        var p = elapsed
+        if isPlaying { p += max(0, date.timeIntervalSince(elapsedAt)) * rate }
+        if let duration, duration > 0 { p = min(p, duration) }
+        return max(0, p)
+    }
+}
+
+/// A level HUD's value. `muted`/`unavailable` change the glyph and dim the bar.
+public struct LevelState: Sendable, Equatable {
+    public enum Kind: String, Sendable, Equatable { case volume, brightness, keyboard }
+    public var kind: Kind
+    public var value: Double
+    public var muted: Bool
+
+    public init(kind: Kind, value: Double, muted: Bool = false) {
+        self.kind = kind
+        self.value = value
+        self.muted = muted
+    }
+
+    /// SF Symbol that matches the level, the way macOS picks its own HUD glyphs.
+    public var symbol: String {
+        switch kind {
+        case .volume:
+            if muted || value <= 0 { return "speaker.slash.fill" }
+            if value < 0.34 { return "speaker.wave.1.fill" }
+            if value < 0.67 { return "speaker.wave.2.fill" }
+            return "speaker.wave.3.fill"
+        case .brightness:
+            return value < 0.5 ? "sun.min.fill" : "sun.max.fill"
+        case .keyboard:
+            return value <= 0 ? "light.min" : "light.max"
+        }
+    }
+
+    public var title: String {
+        switch kind {
+        case .volume: "Volume"
+        case .brightness: "Brightness"
+        case .keyboard: "Keyboard Brightness"
+        }
+    }
+}
+
+/// Where providers send what they see. The coordinator implements it; tests use a fake.
+@MainActor
+public protocol ActivitySink: AnyObject {
+    func upsert(_ activity: Activity)
+    func end(_ id: String)
+    /// Transient alert (queued behind other peeks).
+    func peek(_ activity: Activity, duration: Duration)
+    /// A level HUD: shown at once, updated in place on repeat presses, timer restarted.
+    func showLevel(_ activity: Activity)
+    /// Whether a HUD would actually be visible right now (not paused, hidden or in full screen).
+    /// Media-key replacement passes keys through to macOS when this is false.
+    var canShowHUD: Bool { get }
 }
 
 public struct ArbiterResult: Sendable, Equatable {

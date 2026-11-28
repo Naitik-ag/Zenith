@@ -24,6 +24,10 @@
 	<string>public.app-category.utilities</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Zenith controls Music or Spotify from the island when its Now Playing helper isn't available.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Zenith shows your AirPods and headphones in the island when they connect, with their battery levels.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>MIT License. Copyright © 2026 Debayan G and Zenith contributors.</string>
 	<key>NSPrincipalClass</key>
