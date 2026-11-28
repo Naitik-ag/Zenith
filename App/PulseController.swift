@@ -31,10 +31,28 @@ final class PulseController {
             case .next: self.nowPlaying.send(.next)
             case .previous: self.nowPlaying.send(.previous)
             case .seek(let t): self.nowPlaying.seek(to: t)
+            case .showOutputs: self.showOutputMenu()
             }
         }
         apply(launch: true)
         observe()
+    }
+
+    /// The media panel's output button: a menu of speakers, headphones and AirPlay devices.
+    private func showOutputMenu() {
+        let menu = NSMenu()
+        let current = AudioOutputs.defaultOutput
+        for d in AudioOutputs.devices() {
+            let item = ClosureMenuItem(d.name) { AudioOutputs.setDefaultOutput(d.id) }
+            item.image = NSImage(systemSymbolName: d.symbol, accessibilityDescription: nil)
+            item.state = d.id == current ? .on : .off
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem("Sound Settings…") {
+            if let url = URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension") { NSWorkspace.shared.open(url) }
+        })
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
 
     /// Whether HUD replacement is on but waiting for Accessibility.

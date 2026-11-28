@@ -95,12 +95,15 @@ public final class IslandSurfaceView: NSView {
         layoutBubbles(animated: false)
     }
 
-    /// Only the panel's size changed: rebuild that one cached path, leave whatever is on screen alone.
+    /// Only the panel's size or the peek style changed: rebuild those cached paths, leave whatever
+    /// is on screen alone.
     public func setPanel(layout newLayout: IslandLayout) {
         layout = newLayout
-        let spec = layout.spec(for: .expanded)
-        specs[.expanded] = spec
-        paths[.expanded] = IslandPathBuilder.path(for: spec, centerX: centerX)
+        for state in [IslandState.expanded, .peek] {
+            let spec = layout.spec(for: state)
+            specs[state] = spec
+            paths[state] = IslandPathBuilder.path(for: spec, centerX: centerX)
+        }
     }
 
     /// Paths are built once per layout; a morph never builds a path for a state target.

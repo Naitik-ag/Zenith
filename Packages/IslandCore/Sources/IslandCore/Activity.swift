@@ -140,6 +140,15 @@ public struct LevelState: Sendable, Equatable {
         }
     }
 
+    /// Short label for the HUD's left ear.
+    public var shortTitle: String {
+        switch kind {
+        case .volume: "Sound"
+        case .brightness: "Display"
+        case .keyboard: "Keyboard"
+        }
+    }
+
     public var title: String {
         switch kind {
         case .volume: "Volume"

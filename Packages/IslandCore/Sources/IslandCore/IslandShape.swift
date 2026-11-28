@@ -79,9 +79,24 @@ public struct IslandLayout: Sendable, Equatable {
     /// The open panel's size for what it currently shows (clamped to `expandedSize`).
     public var panelSize: CGSize
 
-    public init(notch: NotchGeometry, panelSize: CGSize = IslandLayout.expandedSize) {
+    /// How Peek looks. Alerts drop a row under the notch; level HUDs (volume, brightness) widen the
+    /// island sideways at notch height and never hang below the menu bar (Alcove's HUD shape).
+    public enum PeekStyle: Sendable, Equatable {
+        case row
+        case ears(width: CGFloat)
+    }
+    public var peekStyle: PeekStyle = .row
+    public static let levelEarWidth: CGFloat = 112
+
+    public init(notch: NotchGeometry, panelSize: CGSize = IslandLayout.expandedSize, peekStyle: PeekStyle = .row) {
         self.notch = notch
         self.panelSize = panelSize
+        self.peekStyle = peekStyle
+    }
+
+    /// Body width when ears of `ear` points flank the camera (or split a pill).
+    public func earsWidth(_ ear: CGFloat) -> CGFloat {
+        notch.kind == .notch ? notch.width + 2 * ear : max(notch.width, 2 * ear + 8)
     }
 
     public func spec(for state: IslandState) -> IslandShapeSpec {
@@ -103,6 +118,10 @@ public struct IslandLayout: Sendable, Equatable {
                 cornerRadius: Self.compactCornerRadius, shoulderRadius: Self.shoulderRadius
             )
         case .peek:
+            if case .ears(let ear) = peekStyle {
+                return IslandShapeSpec(bodyWidth: earsWidth(ear), height: h,
+                                       cornerRadius: Self.compactCornerRadius, shoulderRadius: Self.shoulderRadius)
+            }
             return IslandShapeSpec(
                 bodyWidth: max(compactWidth, Self.peekMinWidth), height: h + Self.peekExtraHeight,
                 cornerRadius: Self.peekCornerRadius, shoulderRadius: Self.shoulderRadius

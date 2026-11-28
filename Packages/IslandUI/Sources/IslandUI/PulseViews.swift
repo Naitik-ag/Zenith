@@ -8,39 +8,47 @@ extension Color {
 
 // MARK: - Level HUD (volume, brightness, keyboard)
 
-/// The system-HUD replacement: glyph · bar · value, under the camera. Repeat presses update it in
-/// place; the bar catches up in 80 ms, linear (`hud.level`, §8): frequent, so barely animated.
-struct LevelHUDView: View {
+enum LevelHUDView {
+    static func percent(_ v: Double) -> Int { Int((min(1, max(0, v)) * 100).rounded()) }
+}
+
+/// The level HUD as Alcove draws it: the island widens at notch height. Left ear: glyph and a short
+/// label; right ear: a short bar. No number: the bar is the value (VoiceOver still reads it).
+struct LevelEarsView: View {
     let level: LevelState
     let tint: ActivityTint?
+    /// Width of the camera housing between the ears (0 on a notchless pill).
+    let cameraWidth: CGFloat
 
     var body: some View {
-        HStack(spacing: IslandTokens.Space.m) {
-            Image(systemName: level.symbol)
-                .font(IslandTokens.Glyph.hud)
-                .foregroundStyle(level.muted ? IslandTokens.Color.secondary : IslandTokens.Color.primary)
-                .contentTransition(.symbolEffect(.replace))
-                .frame(width: 20, alignment: .leading)
+        HStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: level.symbol)
+                    .font(IslandTokens.Glyph.hud)
+                    .foregroundStyle(level.muted ? IslandTokens.Color.secondary : IslandTokens.Color.primary)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 20, alignment: .leading)
+                Text(level.shortTitle)
+                    .font(IslandTokens.Font.compact)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, IslandTokens.Space.l)
+
+            Color.clear.frame(width: cameraWidth)
+
             LevelBar(value: level.value, dimmed: level.muted, tint: tint)
                 .frame(height: 5)
-            // Slot sized for "100" so the gap to the bar never changes; muted shows the slashed glyph only.
-            Text("100")
-                .hidden()
-                .overlay(alignment: .trailing) {
-                    Text("\(Self.percent(level.value))")
-                        .foregroundStyle(level.muted ? IslandTokens.Color.tertiary : IslandTokens.Color.secondary)
-                }
-                .font(IslandTokens.Font.compact)
+                .padding(.horizontal, IslandTokens.Space.l)
+                .frame(maxWidth: .infinity)
         }
-        .padding(.horizontal, IslandTokens.Space.l)
         .animation(.linear(duration: 0.08), value: level.value)
         .animation(.easeOut(duration: 0.12), value: level.muted)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(level.title)
-        .accessibilityValue(level.muted ? "Muted" : "\(Self.percent(level.value)) percent")
+        .accessibilityValue(level.muted ? "Muted" : "\(LevelHUDView.percent(level.value)) percent")
     }
-
-    static func percent(_ v: Double) -> Int { Int((min(1, max(0, v)) * 100).rounded()) }
 }
 
 /// Track and fill. The fill is a scaled capsule (not a re-laid-out frame), so catch-up animations
@@ -143,8 +151,8 @@ struct TrackPeekView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: IslandTokens.Space.s)
-            Bars(playing: activity.media?.isPlaying ?? false, tint: activity.tint)
-                .frame(width: 18, height: 14)
+            NowPlayingBars(playing: activity.media?.isPlaying ?? false, color: activity.tint.map(NSColor.init) ?? NSColor(white: 1, alpha: 0.6))
+                .frame(width: 19, height: 16)
         }
         .padding(.horizontal, IslandTokens.Space.l)
         .accessibilityElement(children: .ignore)
@@ -152,91 +160,48 @@ struct TrackPeekView: View {
     }
 }
 
-/// Bar motion shared by the SwiftUI bars and the Core Animation ears: per-bar keyframe tables
-/// played with cubic interpolation, so the motion reads as music, not as four metronomes.
-public enum BarMotion {
-    public static let keyframes: [[Double]] = [
-        [0.35, 0.9, 0.5, 1.0, 0.45, 0.8, 0.3, 0.7, 0.35],
-        [0.6, 0.3, 1.0, 0.55, 0.85, 0.4, 0.95, 0.5, 0.6],
-        [0.45, 1.0, 0.65, 0.3, 0.9, 0.6, 0.4, 0.85, 0.45],
-        [0.3, 0.7, 0.4, 0.95, 0.35, 0.75, 1.0, 0.5, 0.3],
-    ]
-    public static let durations: [Double] = [1.45, 1.7, 1.3, 1.6]
-    /// Paused: every bar rests low and even.
-    public static let rest = 0.3
-
-    static func value(bar i: Int, at t: Double) -> Double {
-        let k = keyframes[i]
-        let phase = (t / durations[i]).truncatingRemainder(dividingBy: 1) * Double(k.count - 1)
-        let j = Int(phase), f = phase - Double(j)
-        let e = f * f * (3 - 2 * f) // smoothstep between keyframes
-        return k[j] + (k[min(j + 1, k.count - 1)] - k[j]) * e
-    }
-}
-
-/// Four bars that move while playing and rest low when paused. SwiftUI version for peeks; the
-/// compact ears use a Core Animation copy that costs the app nothing per frame.
-struct Bars: View {
-    let playing: Bool
-    var tint: ActivityTint?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: !playing || reduceMotion)) { ctx in
-            let t = ctx.date.timeIntervalSinceReferenceDate
-            HStack(alignment: .center, spacing: 2) {
-                ForEach(0..<4, id: \.self) { i in
-                    Capsule()
-                        .fill(tint.map(Color.init) ?? IslandTokens.Color.accent)
-                        .frame(width: 3)
-                        .scaleEffect(y: playing && !reduceMotion ? BarMotion.value(bar: i, at: t) : BarMotion.rest, anchor: .center)
-                }
-            }
-            .opacity(playing ? 1 : 0.5)
-        }
-        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: playing)
-        .accessibilityHidden(true)
-    }
-}
-
-/// Expanded Now Playing: art, title and artist, scrubber, transport. Art and column share one height.
+/// Expanded Now Playing, laid out like Alcove's player (docs/design/alcove-reference.md):
+/// art · title over artist · live bars, then the scrubber, then five controls across the width.
 struct MediaCard: View {
     let activity: Activity
     let onAction: (MediaAction) -> Void
-    static let artSize: CGFloat = 84
+    static let artSize: CGFloat = 56
 
     var body: some View {
         let media = activity.media ?? MediaState(isPlaying: false)
-        HStack(alignment: .top, spacing: IslandTokens.Space.m + 2) {
-            ArtworkView(artwork: activity.artwork, symbol: activity.symbol, size: Self.artSize, radius: 14, tint: activity.tint)
-                .overlay(alignment: .bottomTrailing) {
-                    SourceAppIcon(bundleID: media.bundleID).offset(x: 6, y: 6)
-                }
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top, spacing: IslandTokens.Space.s) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(activity.title)
-                            .font(IslandTokens.Font.peekTitle)
+        VStack(spacing: 0) {
+            HStack(alignment: .center, spacing: IslandTokens.Space.m) {
+                ArtworkView(artwork: activity.artwork, symbol: activity.symbol, size: Self.artSize, radius: 12, tint: activity.tint)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(activity.title)
+                        .font(IslandTokens.Font.peekTitle)
+                        .lineLimit(1)
+                    if let subtitle = activity.subtitle {
+                        Text(subtitle)
+                            .font(IslandTokens.Font.body)
+                            .foregroundStyle(IslandTokens.Color.secondary)
                             .lineLimit(1)
-                        if let subtitle = activity.subtitle {
-                            Text(subtitle)
-                                .font(IslandTokens.Font.body)
-                                .foregroundStyle(IslandTokens.Color.secondary)
-                                .lineLimit(1)
-                        }
                     }
-                    .padding(.top, 4)
-                    Spacer(minLength: 0)
-                    Transport(isPlaying: media.isPlaying, enabled: media.canControl, onAction: onAction)
-                        .fixedSize()
                 }
-                Spacer(minLength: 0)
-                Scrubber(media: media, tint: activity.tint, onSeek: { onAction(.seek($0)) })
+                Spacer(minLength: IslandTokens.Space.s)
+                // Grey like Alcove's: the art is the colour in this panel. Static colour, not a dynamic
+                // NSColor, so it can't resolve against a Light-mode appearance.
+                NowPlayingBars(playing: media.isPlaying, color: NSColor(white: 1, alpha: 0.6))
+                    .frame(width: 19, height: 16)
+                    .padding(.top, 6)
+                    .frame(maxHeight: Self.artSize, alignment: .top)
+                    .accessibilityHidden(true)
             }
-            .frame(height: Self.artSize)
+            Spacer(minLength: IslandTokens.Space.s)
+            Scrubber(media: media, onSeek: { onAction(.seek($0)) })
+            Transport(isPlaying: media.isPlaying, enabled: media.canControl, bundleID: media.bundleID, onAction: onAction)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity)
     }
+}
+
+extension NSColor {
+    convenience init(_ tint: ActivityTint) { self.init(srgbRed: tint.red, green: tint.green, blue: tint.blue, alpha: 1) }
 }
 
 /// The playing app's icon (click to bring it forward). Looked up once per bundle id.
@@ -254,19 +219,29 @@ struct SourceAppIcon: View {
 
     var body: some View {
         if let bundleID, let (url, icon) = Self.lookup(bundleID) {
+            appButton(url: url, icon: icon)
+        } else {
+            // Keep the slot so play/pause stays centred: a quiet glyph instead of a hole.
+            Image(systemName: "music.note")
+                .font(IslandTokens.Glyph.small)
+                .foregroundStyle(IslandTokens.Color.tertiary)
+                .frame(width: 36, height: 32)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func appButton(url: URL, icon: NSImage) -> some View {
             Button {
                 NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
             } label: {
                 Image(nsImage: icon)
                     .resizable()
-                    .frame(width: 22, height: 22)
-                    .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
-                    .frame(width: IslandTokens.hitTarget, height: IslandTokens.hitTarget)
+                    .frame(width: 18, height: 18)
+                    .frame(width: 36, height: 32)
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressScaleStyle())
             .accessibilityLabel("Open \(FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: ""))")
-        }
     }
 }
 
@@ -276,7 +251,6 @@ struct SourceAppIcon: View {
 /// until the player confirms it. Live streams (no duration) show LIVE instead of a bar.
 struct Scrubber: View {
     let media: MediaState
-    let tint: ActivityTint?
     let onSeek: (TimeInterval) -> Void
     @State private var dragFraction: Double?
     @State private var pendingSeek: (fraction: Double, at: Date)?
@@ -287,17 +261,21 @@ struct Scrubber: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            let position = media.position(at: media.isPlaying ? ctx.date : media.elapsedAt) ?? 0
+            let position = media.position(at: media.isPlaying ? ctx.date : media.elapsedAt)
             let pending = pendingSeek.flatMap { Date.now.timeIntervalSince($0.at) < 1.2 ? $0.fraction : nil }
-            let fraction = dragFraction ?? pending ?? (duration > 0 ? position / duration : 0)
-            let shown = duration > 0 ? fraction * duration : position
+            let fraction = dragFraction ?? pending ?? (duration > 0 ? (position ?? 0) / duration : 0)
+            let shown = duration > 0 ? fraction * duration : (position ?? 0)
+            // Both time slots are sized by the same template, so the bar is centred and hours fit.
+            let template = max(duration, shown) >= 3600 ? "0:00:00" : "00:00"
             HStack(spacing: IslandTokens.Space.s) {
-                Text(Self.format(shown))
-                    .frame(width: 34, alignment: .trailing)
+                if duration > 0 || position != nil {
+                    timeSlot(Self.format(shown), template: template, alignment: .leading)
+                }
                 if duration > 0 {
                     GeometryReader { geo in
-                        LevelBar(value: fraction, tint: tint, fallbackAccent: true)
-                            .frame(height: hovering || dragFraction != nil ? 6 : 4)
+                        // Light grey fill like Alcove's: the scrubber is chrome, the art carries the colour.
+                        LevelBar(value: fraction, tint: IslandTokens.scrubFill)
+                            .frame(height: hovering || dragFraction != nil ? 7 : 5)
                             .frame(maxHeight: .infinity)
                             .contentShape(Rectangle())
                             .gesture(DragGesture(minimumDistance: 0)
@@ -315,33 +293,38 @@ struct Scrubber: View {
                             .onHover { hovering = $0 && seekable }
                     }
                     .frame(height: IslandTokens.hitTarget)
-                    Text("\u{2212}" + Self.format(max(0, duration - shown)))
-                        .frame(width: 40, alignment: .leading)
+                    timeSlot("\u{2212}" + Self.format(max(0, duration - shown)), template: "\u{2212}" + template, alignment: .trailing)
                 } else {
+                    // A live stream: a static track and a red LIVE tag, not an empty row.
+                    Capsule().fill(IslandTokens.Color.tertiary).frame(height: 5)
                     Text("LIVE")
-                        .font(IslandTokens.Font.caption)
+                        .font(IslandTokens.Font.caption.weight(.semibold))
                         .tracking(0.6)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(IslandTokens.Color.tertiary, in: Capsule())
-                    Spacer(minLength: 0)
+                        .foregroundStyle(Color(ActivityTint.red))
                 }
             }
             .frame(height: IslandTokens.hitTarget)
             .font(IslandTokens.Font.caption.monospacedDigit())
-            .foregroundStyle(IslandTokens.Color.secondary)
-            .opacity(media.canControl ? 1 : 0.4)
+            .foregroundStyle(media.canControl ? IslandTokens.Color.secondary : IslandTokens.Color.tertiary)
             .animation(.easeOut(duration: 0.12), value: hovering)
             .onChange(of: media.elapsedAt) { pendingSeek = nil }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Playback position")
-            .accessibilityValue(duration > 0 ? "\(Self.format(position)) of \(Self.format(duration))" : "\(Self.format(position)) elapsed, live")
+            .accessibilityValue(duration > 0 ? "\(Self.spoken(position ?? 0)) of \(Self.spoken(duration))" : "Live")
             .accessibilityAdjustableAction { dir in
                 guard seekable else { return }
                 let step: TimeInterval = dir == .increment ? 10 : -10
-                onSeek(min(max(0, position + step), duration))
+                onSeek(min(max(0, (position ?? 0) + step), duration))
             }
         }
+    }
+
+    private func timeSlot(_ text: String, template: String, alignment: Alignment) -> some View {
+        Text(template).hidden().overlay(alignment: alignment) { Text(text) }
+    }
+
+    static func spoken(_ t: TimeInterval) -> String {
+        Duration.seconds(max(0, t.rounded())).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
     }
 
     static func format(_ t: TimeInterval) -> String {
@@ -351,27 +334,40 @@ struct Scrubber: View {
     }
 }
 
+/// Five controls spread across the panel: source app · previous · play/pause · next · output device.
+/// The hovered control gets a dark rounded backdrop (RowButtonStyle).
 struct Transport: View {
     let isPlaying: Bool
     let enabled: Bool
+    let bundleID: String?
     let onAction: (MediaAction) -> Void
 
     var body: some View {
-        HStack(spacing: IslandTokens.Space.xs) {
+        HStack(spacing: 0) {
+            SourceAppIcon(bundleID: bundleID)
+                .frame(width: 36)
+            Spacer(minLength: 0)
             control("backward.fill", font: IslandTokens.Glyph.transportSkip, label: "Previous track") { onAction(.previous) }
-            control(isPlaying ? "pause.fill" : "play.fill", font: IslandTokens.Glyph.transportPlay, label: isPlaying ? "Pause" : "Play") { onAction(.toggle) }
+                .disabled(!enabled)
+            Spacer(minLength: 0)
+            control(isPlaying ? "pause.fill" : "play.fill", font: IslandTokens.Glyph.transportPlay, label: isPlaying ? "Pause" : "Play", width: 46) { onAction(.toggle) }
+                .disabled(!enabled)
+            Spacer(minLength: 0)
             control("forward.fill", font: IslandTokens.Glyph.transportSkip, label: "Next track") { onAction(.next) }
+                .disabled(!enabled)
+            Spacer(minLength: 0)
+            control("airplayaudio", font: IslandTokens.Glyph.transportSkip, label: "Choose audio output", dimmed: true) { onAction(.showOutputs) }
         }
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.4)
     }
 
-    private func control(_ symbol: String, font: Font, label: String, action: @escaping () -> Void) -> some View {
+    private func control(_ symbol: String, font: Font, label: String, width: CGFloat = 36, dimmed: Bool = false,
+                         action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(font)
+                .foregroundStyle(dimmed ? IslandTokens.Color.secondary : IslandTokens.Color.primary)
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 32, height: IslandTokens.hitTarget)
+                .frame(width: width, height: 32)
                 .contentShape(Rectangle())
         }
         .buttonStyle(RowButtonStyle())

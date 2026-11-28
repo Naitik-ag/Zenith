@@ -151,8 +151,21 @@ public final class ScreenIsland {
     }
 
     public func showPeek(_ activity: Activity) {
+        let style: IslandLayout.PeekStyle = activity.level != nil ? .ears(width: IslandLayout.levelEarWidth) : .row
+        let styleChanged = style != layout.peekStyle
+        if styleChanged {
+            layout.peekStyle = style
+            surface.setPanel(layout: layout)
+            content.setPanel(layout: layout)
+        }
         if machine.state == .peek {
             content.model.mode = .peek(activity)
+            if styleChanged {
+                // An alert gave way to a HUD (or back): spring the shape to the other peek form.
+                let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                surface.morph(to: .peek, token: MotionTokens.islandPeek, reduceMotion: reduce)
+                content.resize(to: surface.spec(for: .peek), token: MotionTokens.islandPeek, reduceMotion: reduce)
+            }
         } else {
             peekActivity = activity
             apply(machine.handle(.peekStarted))
@@ -207,7 +220,7 @@ public final class ScreenIsland {
 
     /// Screen geometry changed (resolution, arrangement, menu bar auto-hide).
     public func updateGeometry(screen: NSScreen) {
-        let newLayout = IslandLayout(notch: NotchGeometry.compute(for: ScreenMetrics(screen: screen)), panelSize: layout.panelSize)
+        let newLayout = IslandLayout(notch: NotchGeometry.compute(for: ScreenMetrics(screen: screen)), panelSize: layout.panelSize, peekStyle: layout.peekStyle)
         guard newLayout != layout else { return }
         layout = newLayout
         stage.setFrame(Self.stageFrame(for: layout), display: false)
@@ -226,7 +239,7 @@ public final class ScreenIsland {
         if let placed = base.placed(avoiding: ScreenQueries.menuBarObstructions(on: screen)) {
             pillBlocked = false
             if placed != layout.notch {
-                layout = IslandLayout(notch: placed, panelSize: layout.panelSize)
+                layout = IslandLayout(notch: placed, panelSize: layout.panelSize, peekStyle: layout.peekStyle)
                 surface.update(layout: layout, state: machine.state)
                 content.update(layout: layout)
             }

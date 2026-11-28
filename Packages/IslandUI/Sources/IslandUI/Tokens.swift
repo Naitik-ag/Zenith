@@ -1,3 +1,4 @@
+import IslandCore
 import SwiftUI
 
 /// Native design tokens from PLAN.md §5. Everything in the island's content reads from here.
@@ -7,6 +8,8 @@ public enum IslandTokens {
         public static let primary = SwiftUI.Color.white
         public static let secondary = SwiftUI.Color.white.opacity(0.6)
         public static let tertiary = SwiftUI.Color.white.opacity(0.16)
+        /// Dimmed text that still meets 4.5:1 on black (white 50%).
+        public static let tertiaryText = SwiftUI.Color.white.opacity(0.5)
         public static let separator = SwiftUI.Color.white.opacity(0.12)
         /// Card fill on black; solid, so Reduce Transparency needs no special case in M1.
         public static let card = SwiftUI.Color(white: 0.11)
@@ -42,6 +45,9 @@ public enum IslandTokens {
         public static let transportSkip = SwiftUI.Font.system(size: 14, weight: .semibold)
         public static let transportPlay = SwiftUI.Font.system(size: 20, weight: .semibold)
     }
+
+    /// Scrubber fill: light grey chrome (the artwork carries the colour).
+    public static let scrubFill = ActivityTint(red: 0.86, green: 0.86, blue: 0.88)
 
     /// Minimum hit target in the panel (§10).
     public static let hitTarget: CGFloat = 28

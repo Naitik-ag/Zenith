@@ -18,6 +18,9 @@ settings:
     DEVELOPMENT_TEAM: ""
     ENABLE_HARDENED_RUNTIME: YES
     DEAD_CODE_STRIPPING: YES
+    # Debug builds otherwise split into a stub + Zenith.debug.dylib (for SwiftUI previews). With a
+    # self-signed local identity, library validation refuses to load that dylib, so keep one binary.
+    ENABLE_DEBUG_DYLIB: NO
 
 configFiles:
   Debug: Config/Signing.xcconfig
@@ -102,6 +105,7 @@ targets:
     dependencies:
       - package: IslandCore
       - package: Providers
+      - package: IslandUI
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.debz.zenith.tests

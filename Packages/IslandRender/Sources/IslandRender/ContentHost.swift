@@ -44,7 +44,7 @@ final class ContentHost {
         let maxSpec = layout.maxExpandedSpec
         let p = layout.spec(for: .peek)
         let m = IslandContentMetrics(
-            notchHeight: layout.notch.height, notchWidth: layout.notch.width,
+            notchHeight: layout.notch.height, notchWidth: layout.notch.kind == .notch ? layout.notch.width : 0,
             peekSize: CGSize(width: p.bodyWidth, height: p.height),
             expandedSize: CGSize(width: e.bodyWidth, height: e.height)
         )
@@ -147,7 +147,7 @@ final class ContentHost {
     /// length of the entrance and is removed after it, so nothing renders offscreen at rest.
     private func enter(_ layer: CALayer) {
         let height: CGFloat = {
-            if case .peek = model.mode { return metrics.peekSize.height - metrics.notchHeight }
+            if case .peek = model.mode { return max(metrics.notchHeight, metrics.peekSize.height - metrics.notchHeight) }
             return metrics.expandedSize.height - metrics.notchHeight
         }()
         let w = layer.bounds.width, hgt = layer.bounds.height

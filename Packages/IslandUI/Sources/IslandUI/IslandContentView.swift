@@ -44,6 +44,8 @@ public struct IslandContentMetrics: Equatable, Sendable {
 public enum MediaAction: Sendable, Equatable {
     case toggle, next, previous
     case seek(TimeInterval)
+    /// Show the audio output picker (speakers, AirPods, AirPlay).
+    case showOutputs
 }
 
 public struct IslandContentView: View {
@@ -59,9 +61,10 @@ public struct IslandContentView: View {
     public static func panelSize(for result: ArbiterResult, notchHeight h: CGFloat) -> CGSize {
         let others = !(result.bubbles.isEmpty && result.waiting.isEmpty)
         let extra: CGFloat = others ? PanelMetrics.othersWidth + IslandTokens.Space.l : 0
-        guard let primary = result.primary else { return CGSize(width: 340, height: h + 48) }
-        if primary.media != nil { return CGSize(width: 452 + extra, height: h + 108) }
-        return CGSize(width: 400 + extra, height: h + 84)
+        // Media and the idle calendar share one footprint (Alcove's ≈ 360 × 185 including the camera band).
+        guard let primary = result.primary else { return CGSize(width: 384, height: h + 148) }
+        if primary.media != nil { return CGSize(width: 384, height: h + 148) }
+        return CGSize(width: 384 + extra, height: h + 84)
     }
 
     public var body: some View {
@@ -70,9 +73,15 @@ public struct IslandContentView: View {
             case .hidden:
                 Color.clear
             case .peek(let activity):
-                PeekView(activity: activity)
-                    .frame(width: metrics.peekSize.width, height: metrics.peekSize.height - metrics.notchHeight)
-                    .padding(.top, metrics.notchHeight)
+                if let level = activity.level {
+                    // Level HUDs live in the ears at notch height; nothing hangs below the menu bar.
+                    LevelEarsView(level: level, tint: activity.tint, cameraWidth: metrics.notchWidth)
+                        .frame(width: metrics.peekSize.width, height: metrics.notchHeight)
+                } else {
+                    PeekView(activity: activity)
+                        .frame(width: metrics.peekSize.width, height: metrics.peekSize.height - metrics.notchHeight)
+                        .padding(.top, metrics.notchHeight)
+                }
             case .expanded:
                 ExpandedPanelView(model: model, metrics: metrics)
                     .frame(width: metrics.expandedSize.width, height: metrics.expandedSize.height)
@@ -90,14 +99,12 @@ enum PanelMetrics {
     static let othersWidth: CGFloat = 176
 }
 
-/// Peek: one line under the camera. Level HUDs and track changes get their own layouts.
+/// Peek: one line under the camera (level HUDs use the ears instead, see `LevelEarsView`).
 struct PeekView: View {
     let activity: Activity
 
     var body: some View {
-        if let level = activity.level {
-            LevelHUDView(level: level, tint: activity.tint)
-        } else if activity.media != nil {
+        if activity.media != nil {
             TrackPeekView(activity: activity)
         } else {
             AlertPeekView(activity: activity)
@@ -136,7 +143,7 @@ struct AlertPeekView: View {
     }
 }
 
-/// The open panel: camera row (inline level left, settings right), then one content row.
+/// The open panel: camera row (inline level in the left ear), then one content block.
 struct ExpandedPanelView: View {
     let model: IslandContentModel
     let metrics: IslandContentMetrics
@@ -152,16 +159,6 @@ struct ExpandedPanelView: View {
                         .transition(.opacity)
                 }
                 Spacer()
-                Button(action: model.onOpenSettings) {
-                    Image(systemName: "gearshape.fill")
-                        .font(IslandTokens.Glyph.small)
-                        .foregroundStyle(IslandTokens.Color.secondary)
-                        .frame(width: IslandTokens.hitTarget, height: IslandTokens.hitTarget)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressScaleStyle())
-                .accessibilityLabel("Zenith Settings")
-                .padding(.trailing, IslandTokens.Space.m)
             }
             .frame(height: metrics.notchHeight)
             .animation(.easeOut(duration: 0.15), value: model.inlineLevel == nil)
@@ -169,26 +166,27 @@ struct ExpandedPanelView: View {
             HStack(alignment: .center, spacing: IslandTokens.Space.l) {
                 if let primary = model.activities.primary {
                     if primary.media != nil {
+                        // One thing at a time, like Alcove; other activities are a swipe away.
                         MediaCard(activity: primary, onAction: model.onMedia)
                     } else {
                         PrimaryCard(activity: primary)
                     }
                     let others = model.activities.bubbles + model.activities.waiting
-                    if !others.isEmpty {
+                    if primary.media == nil, !others.isEmpty {
                         Rectangle()
                             .fill(IslandTokens.Color.separator)
                             .frame(width: 1)
                             .padding(.vertical, IslandTokens.Space.xs)
-                        OthersList(activities: Array(others.prefix(primary.media != nil ? 3 : 2)), onFocus: model.onFocus)
+                        OthersList(activities: Array(others.prefix(2)), onFocus: model.onFocus)
                             .frame(width: PanelMetrics.othersWidth)
                     }
                 } else {
-                    EmptyHome()
+                    CalendarHome()
                 }
             }
             .padding(.horizontal, PanelMetrics.inset)
-            .padding(.top, IslandTokens.Space.xs)
-            .padding(.bottom, IslandTokens.Space.l)
+            .padding(.top, IslandTokens.Space.s)
+            .padding(.bottom, IslandTokens.Space.m)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
     }
@@ -344,6 +342,7 @@ struct RowButtonStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
+                .opacity(isEnabled ? 1 : 0.35)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(Color.white.opacity(configuration.isPressed ? 0.12 : (hovering && isEnabled ? 0.07 : 0)))

@@ -191,7 +191,7 @@ The `ui-design` skill and its motion reference drive this section. Bedrock and O
 **Liquid · Calm · Precise.** Black glass at rest, alive in motion, never loud.
 
 ### 5.2 Shape
-- The island is one continuous path: **concave shoulders** (radius 6pt) flowing into the bezel, straight sides, **continuous-curvature bottom corners** (superellipse) whose radius scales with height: Compact 10pt → Peek 14pt → Expanded 28pt.
+- The island is one continuous path: **concave shoulders** (radius 6pt) flowing into the bezel, straight sides, **continuous-curvature bottom corners** (superellipse) whose radius scales with height: Compact 10pt → Peek 14pt → Expanded 24pt.
 - The path builder always emits the **same number of control points** in every state, so Core Animation can interpolate the path natively (see §6.4).
 - Notch zone is always pure `#000` so the camera housing disappears; below the camera line, the Expanded panel can transition to a material ("Dynamic Glass": black at the top, glass below).
 
