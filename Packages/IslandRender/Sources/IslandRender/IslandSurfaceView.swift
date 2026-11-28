@@ -222,20 +222,38 @@ public final class IslandSurfaceView: NSView {
         return a
     }
 
+    /// Reduce Motion (§8): a 150 ms crossfade instead of a morph. The larger of the two shapes
+    /// always stays fully opaque and only the difference fades, so the island never looks grey.
+    /// Growing: the new shape fades in on top. Shrinking: the old shape fades out on top of the new.
     private func crossfade(to spec: IslandShapeSpec, path: CGPath) {
+        let old = currentSpec
+        let oldPath = IslandPathBuilder.path(for: old, centerX: centerX)
         cancelFlight()
         restingSpec = spec
+        let growing = spec.height * spec.bodyWidth >= old.height * old.bodyWidth
+        let startOpacity = fadeShape.presentation()?.opacity ?? fadeShape.opacity
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        fadeShape.path = path
-        let fadeIn = CABasicAnimation(keyPath: "opacity")
-        fadeIn.fromValue = 0
-        fadeIn.toValue = 1
-        fadeIn.duration = 0.15
-        let fadeOut = CABasicAnimation(keyPath: "opacity")
-        fadeOut.fromValue = 1
-        fadeOut.toValue = 0
-        fadeOut.duration = 0.15
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.duration = 0.15
+        fade.timingFunction = ContentMotion.easeOut
+        if growing {
+            shape.path = oldPath
+            fadeShape.path = path
+            fade.fromValue = startOpacity > 0 && startOpacity < 1 ? startOpacity : 0
+            fade.toValue = 1
+            fadeShape.opacity = 1
+            // Body (content clip) grows at once; content itself fades in after the shape.
+            let (b, p) = bodyGeometry(spec)
+            body.bounds = b
+            body.position = p
+        } else {
+            shape.path = path
+            fadeShape.path = oldPath
+            fade.fromValue = 1
+            fade.toValue = 0
+            fadeShape.opacity = 0
+        }
         CATransaction.setCompletionBlock { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.restingSpec == spec else { return }
@@ -243,15 +261,14 @@ public final class IslandSurfaceView: NSView {
                 CATransaction.setDisableActions(true)
                 self.shape.path = path
                 self.fadeShape.opacity = 0
+                // Shrinking: the clip follows only after the content has faded out.
+                let (b, p) = self.bodyGeometry(spec)
+                self.body.bounds = b
+                self.body.position = p
                 CATransaction.commit()
             }
         }
-        fadeShape.opacity = 1
-        fadeShape.add(fadeIn, forKey: "fade")
-        shape.add(fadeOut, forKey: "fade")
-        let (b, p) = bodyGeometry(spec)
-        body.bounds = b
-        body.position = p
+        fadeShape.add(fade, forKey: "fade")
         outline?.path = path
         CATransaction.commit()
     }

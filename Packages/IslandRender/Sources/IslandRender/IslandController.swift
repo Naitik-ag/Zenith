@@ -10,6 +10,7 @@ public protocol ScreenIslandDelegate: AnyObject {
     func island(_ island: ScreenIsland, didTransition t: IslandTransition)
     func island(_ island: ScreenIsland, canCycleForward forward: Bool) -> Bool
     func island(_ island: ScreenIsland, cycleForward forward: Bool)
+    func island(_ island: ScreenIsland, focus id: String)
     func islandDismissPrimary(_ island: ScreenIsland)
     func island(_ island: ScreenIsland, pointerInside: Bool)
     func islandMenu(_ island: ScreenIsland) -> NSMenu
@@ -72,11 +73,8 @@ public final class ScreenIsland {
             self.delegate?.islandOpenSettings(self)
         }
         content.model.onFocus = { [weak self] id in
-            guard let self, let d = self.delegate else { return }
-            // Focus via the coordinator so every screen agrees.
-            if let i = (d.arbiterResult.bubbles + d.arbiterResult.waiting).firstIndex(where: { $0.id == id }) {
-                for _ in 0...i { d.island(self, cycleForward: true) }
-            }
+            guard let self else { return }
+            self.delegate?.island(self, focus: id)
         }
         wireInput()
         refreshPillPlacement()
@@ -138,7 +136,7 @@ public final class ScreenIsland {
     /// New arbiter output: update ears, bubbles and panel, and settle into the right rest state.
     public func activitiesChanged(_ result: ArbiterResult, showBubbles: Bool) {
         content.model.activities = result
-        let visible = machine.state == .compact
+        let visible = machine.state == .compact && !layout.notch.hidesAtRest
         surface.setCompactContent(result.primary, visible: visible)
         surface.setBubbles(result.bubbles, visible: visible && showBubbles)
         apply(machine.handle(.primaryActivityChanged(present: result.primary != nil)))
@@ -215,8 +213,9 @@ public final class ScreenIsland {
 
         surface.morph(to: t.to, token: t.spring, velocity: velocity, reduceMotion: reduce)
         let result = delegate?.arbiterResult ?? .empty
-        surface.setCompactContent(result.primary, visible: t.to == .compact)
-        surface.setBubbles(result.bubbles, visible: t.to == .compact && (delegate?.preferences.showSideBubbles ?? true))
+        let compactShown = t.to == .compact && !layout.notch.hidesAtRest
+        surface.setCompactContent(result.primary, visible: compactShown)
+        surface.setBubbles(result.bubbles, visible: compactShown && (delegate?.preferences.showSideBubbles ?? true))
         surface.setCompactOffset(0, animated: false)
 
         let target = surface.spec(for: t.to)
@@ -232,6 +231,7 @@ public final class ScreenIsland {
         if t.to == .expanded || t.to == .peek {
             installMonitors()
             updateMouseCapture(at: NSEvent.mouseLocation)
+            setPointerInside(isInsideIsland(NSEvent.mouseLocation))
         } else {
             removeMonitors()
             cancelCollapse()
@@ -499,7 +499,7 @@ public final class ScreenIsland {
                     surface.morph(to: .compact, token: MotionTokens.islandCollapse, velocity: 0)
                     delegate?.islandDismissPrimary(self)
                 } else {
-                    surface.morph(to: g.startState, token: MotionTokens.islandFling, velocity: toward(g.startState))
+                    surface.morph(to: g.startState, token: settleToken, velocity: toward(g.startState))
                 }
             } else {
                 let back = surface.spec(for: machine.restState)
@@ -508,7 +508,7 @@ public final class ScreenIsland {
                     haptic()
                     apply(machine.handle(.swipeUp(velocity: toward(machine.restState))))
                 } else {
-                    surface.morph(to: .expanded, token: MotionTokens.islandFling, velocity: toward(.expanded))
+                    surface.morph(to: .expanded, token: settleToken, velocity: toward(.expanded))
                 }
             }
         case .horizontal?:
@@ -519,14 +519,19 @@ public final class ScreenIsland {
                 delegate?.island(self, cycleForward: forward)
                 // The new activity slides in from the side the finger came from.
                 surface.setCompactOffset(forward ? 24 : -24, animated: false)
-                surface.setCompactOffset(0, animated: true, token: MotionTokens.islandFling, velocity: 0)
+                surface.setCompactOffset(0, animated: true, token: settleToken, velocity: 0)
             } else {
                 let offset = Double(abs(g.dx)) > 1 ? Double(-v.dx / g.dx) : 0
-                surface.setCompactOffset(0, animated: true, token: MotionTokens.islandFling, velocity: max(-20, min(20, offset)))
+                surface.setCompactOffset(0, animated: true, token: settleToken, velocity: max(-20, min(20, offset)))
             }
         case nil:
             break
         }
+    }
+
+    /// Gesture settle spring: the fling token normally; the no-bounce collapse token with Reduce Motion.
+    private var settleToken: SpringToken {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? MotionTokens.islandCollapse : MotionTokens.islandFling
     }
 
     private func haptic() {
@@ -584,7 +589,7 @@ public final class ScreenIsland {
         let notch = layout.notch.rect.pixelAligned(scale: scale)
         if sensor.frame != notch { sensor.setFrame(notch, display: false) }
 
-        guard machine.state == .compact, !suppressed else {
+        guard machine.state == .compact, !suppressed, !layout.notch.hidesAtRest else {
             if ears.isVisible { ears.orderOut(nil) }
             return
         }

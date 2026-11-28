@@ -78,8 +78,10 @@ struct PeekView: View {
             Text(activity.title)
                 .font(IslandTokens.Font.peek)
                 .lineLimit(1)
+                .layoutPriority(1)
             Spacer(minLength: IslandTokens.Space.s)
-            if let progress = activity.progress {
+            // A level shows as a bar; the percentage text is enough when it's already in the detail.
+            if let progress = activity.progress, !(activity.subtitle?.hasSuffix("%") ?? false) {
                 ProgressCapsule(value: progress)
                     .frame(width: 56, height: 5)
             }
@@ -170,14 +172,16 @@ struct PrimaryCard: View {
                         .frame(height: 5)
                         .padding(.top, IslandTokens.Space.s)
                 }
-                if let trailing = activity.trailingText {
-                    Text(trailing)
-                        .font(IslandTokens.Font.compact)
-                        .foregroundStyle(IslandTokens.Color.secondary)
-                        .padding(.top, IslandTokens.Space.xs)
-                }
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: IslandTokens.Space.m)
+            // The live value is the hero: timers, percentages, durations.
+            if let trailing = activity.trailingText {
+                Text(trailing)
+                    .font(IslandTokens.Font.hero)
+                    .contentTransition(.numericText())
+                    .lineLimit(1)
+                    .layoutPriority(1)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -219,6 +223,7 @@ struct OthersList: View {
                 }
                 .buttonStyle(RowButtonStyle())
                 .accessibilityLabel("\(a.title). Show in the island")
+                .accessibilityValue(a.trailingText ?? "")
             }
         }
     }
@@ -249,6 +254,8 @@ struct EmptyHome: View {
                         .foregroundStyle(IslandTokens.Color.secondary)
                 }
                 .padding(.top, IslandTokens.Space.xs)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Control Option Space opens and closes this panel")
             }
             Spacer(minLength: 0)
         }
@@ -262,12 +269,11 @@ struct KeyCap: View {
 
     var body: some View {
         Text(label)
-            .font(.system(size: 10, weight: .semibold, design: .rounded))
+            .font(.system(size: 11, weight: .semibold, design: .rounded))
             .foregroundStyle(IslandTokens.Color.secondary)
             .padding(.horizontal, 5)
             .frame(minWidth: 18, minHeight: 17)
             .background(IslandTokens.Color.tertiary, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-            .accessibilityHidden(true)
     }
 }
 
@@ -278,9 +284,12 @@ struct ProgressCapsule: View {
         Capsule()
             .fill(IslandTokens.Color.tertiary)
             .overlay(alignment: .leading) {
-                Capsule()
-                    .fill(IslandTokens.Color.accent)
-                    .scaleEffect(x: max(0.02, min(1, value)), y: 1, anchor: .leading)
+                // Not in a hot path (drawn when the value changes), so GeometryReader is fine here.
+                GeometryReader { geo in
+                    Capsule()
+                        .fill(IslandTokens.Color.accent)
+                        .frame(width: max(geo.size.height, geo.size.width * min(1, max(0, value))))
+                }
             }
             .accessibilityValue("\(Int((value * 100).rounded())) percent")
     }
@@ -296,16 +305,24 @@ struct PressScaleStyle: ButtonStyle {
 }
 
 struct RowButtonStyle: ButtonStyle {
-    @State private var hovering = false
-
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.white.opacity(configuration.isPressed ? 0.12 : (hovering ? 0.07 : 0)))
-            )
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.12), value: configuration.isPressed)
-            .onHover { hovering = $0 }
+        RowBody(configuration: configuration)
+    }
+
+    /// Hover state lives in a View (not the style), where SwiftUI keeps it stable.
+    private struct RowBody: View {
+        let configuration: ButtonStyleConfiguration
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.white.opacity(configuration.isPressed ? 0.12 : (hovering ? 0.07 : 0)))
+                )
+                .scaleEffect(configuration.isPressed ? 0.97 : 1)
+                .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.12), value: configuration.isPressed)
+                .onHover { hovering = $0 }
+        }
     }
 }

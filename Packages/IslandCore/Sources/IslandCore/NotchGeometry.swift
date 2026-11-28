@@ -16,6 +16,8 @@ public struct ScreenMetrics: Sendable, Equatable {
     public var backingScale: CGFloat
     /// `CGDirectDisplayID`, stable across resolution changes; 0 in fixtures.
     public var displayID: UInt32 = 0
+    /// The user set the menu bar to hide automatically (the visible frame reaches the top edge).
+    public var menuBarAutoHides = false
 
     public init(
         frame: CGRect,
@@ -44,6 +46,9 @@ public struct NotchGeometry: Sendable, Equatable {
     }
 
     public var kind: Kind
+    /// On a pill screen with an auto-hiding menu bar the pill would float over app content, so
+    /// the resting Compact island is hidden there (Peek and Expanded still show). §4.3
+    public var hidesAtRest = false
     /// Global AppKit coordinates (y up). `rect.maxY == screen.frame.maxY`.
     public var rect: CGRect
     /// The screen the geometry was computed for.
@@ -85,7 +90,9 @@ public struct NotchGeometry: Sendable, Equatable {
         let height = max(screen.menuBarHeight, 22)
         let width = min(pillWidth, frame.width / 3)
         let rect = CGRect(x: frame.midX - width / 2, y: frame.maxY - height, width: width, height: height)
-        return NotchGeometry(kind: .pill, rect: rect.pixelAligned(scale: screen.backingScale), screenFrame: frame)
+        var pill = NotchGeometry(kind: .pill, rect: rect.pixelAligned(scale: screen.backingScale), screenFrame: frame)
+        pill.hidesAtRest = screen.menuBarAutoHides
+        return pill
     }
 }
 
@@ -147,6 +154,7 @@ extension ScreenMetrics {
             menuBarHeight: menuBar > 0 ? menuBar : NSStatusBar.system.thickness,
             backingScale: screen.backingScaleFactor
         )
+        menuBarAutoHides = menuBar <= 0
         displayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
     }
 }

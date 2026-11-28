@@ -38,6 +38,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         installStatusItem()
         #if DEBUG
         overlay = DebugOverlay(coordinator: coordinator)
+        if defaults.bool(forKey: "ZenithDebugOverlay") { overlay?.toggle() }
+        if defaults.bool(forKey: "ZenithOpenSettings") { showSettings() }
         #endif
 
         if defaults.bool(forKey: "ZenithDemo") {
@@ -91,9 +93,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func makeMenu() -> NSMenu {
         let menu = NSMenu()
         let prefs = coordinator.preferences
-        menu.addItem(ClosureMenuItem("Open Island", key: " ", modifiers: [.control, .option]) { [weak self] in
+        menu.addItem(ClosureMenuItem("Toggle Island", key: " ", modifiers: [.control, .option]) { [weak self] in
             self?.coordinator.toggleFromKeyboard()
         })
+        if coordinator.hiddenUntil != nil {
+            menu.addItem(ClosureMenuItem("Show Island Again") { [weak self] in self?.coordinator.unhide() })
+        } else {
+            menu.addItem(ClosureMenuItem("Hide for 1 Hour") { [weak self] in self?.coordinator.hide(for: .seconds(3600)) })
+        }
         menu.addItem(.separator())
         let pause = ClosureMenuItem("Pause Live Activities") { prefs.isPaused.toggle() }
         pause.state = prefs.isPaused ? .on : .off

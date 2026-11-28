@@ -15,6 +15,8 @@ public enum IslandTokens {
 
     public enum Font {
         public static let compact = SwiftUI.Font.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit()
+        /// The live value on the primary card (countdowns, percentages): SF Pro Rounded, tabular.
+        public static let hero = SwiftUI.Font.system(size: 30, weight: .semibold, design: .rounded).monospacedDigit()
         public static let peek = SwiftUI.Font.system(size: 15, weight: .semibold)
         public static let title = SwiftUI.Font.system(size: 17, weight: .semibold)
         public static let body = SwiftUI.Font.system(size: 13)

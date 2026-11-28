@@ -114,16 +114,9 @@ public final class IslandCoordinator: ScreenIslandDelegate {
     // MARK: - ScreenIslandDelegate
 
     public func island(_ island: ScreenIsland, didTransition t: IslandTransition) {
-        if t.to == .expanded, escapeKey == nil {
-            escapeKey = HotKeyCenter.shared.register(keyCode: kVK_Escape, modifiers: 0) { [weak self] in
-                guard let self else { return }
-                for i in self.islands.values { i.handle(.escape) }
-            }
-        } else if t.to != .expanded, !islands.values.contains(where: { $0.machine.state == .expanded }) {
-            // Esc goes back to other apps the moment no island is open.
-            HotKeyCenter.shared.unregister(escapeKey)
-            escapeKey = nil
-        }
+        if t.to == .expanded { keyboardSession = t.origin == .keyboard }
+        if t.to != .expanded { keyboardSession = false; pointerInExpanded = false }
+        updateEscapeKey()
         if t.from == .peek, t.to == .expanded { peekTask?.cancel(); peekTask = nil; peekQueue.removeAll() }
         onStateChange?(t.to)
     }
@@ -139,6 +132,12 @@ public final class IslandCoordinator: ScreenIslandDelegate {
         rearbitrate()
     }
 
+    public func island(_ island: ScreenIsland, focus id: String) {
+        guard activities[id] != nil else { return }
+        focused = id
+        rearbitrate()
+    }
+
     public func islandDismissPrimary(_ island: ScreenIsland) {
         guard let p = arbiterResult.primary, p.priority != .critical else { return }
         dismissed[p.id] = .now
@@ -146,7 +145,30 @@ public final class IslandCoordinator: ScreenIslandDelegate {
         rearbitrate()
     }
 
+    /// Esc belongs to the app you're typing in. Zenith only claims it while the panel was opened
+    /// from the keyboard, or while the pointer is on the open island (§4.3 "never interfere").
+    private var keyboardSession = false
+    private var pointerInExpanded = false
+
+    private func updateEscapeKey() {
+        let anyOpen = islands.values.contains { $0.machine.state == .expanded }
+        let want = anyOpen && (keyboardSession || pointerInExpanded)
+        if want, escapeKey == nil {
+            escapeKey = HotKeyCenter.shared.register(keyCode: kVK_Escape, modifiers: 0) { [weak self] in
+                guard let self else { return }
+                for i in self.islands.values { i.handle(.escape) }
+            }
+        } else if !want, escapeKey != nil {
+            HotKeyCenter.shared.unregister(escapeKey)
+            escapeKey = nil
+        }
+    }
+
     public func island(_ island: ScreenIsland, pointerInside: Bool) {
+        if island.machine.state == .expanded {
+            pointerInExpanded = pointerInside
+            updateEscapeKey()
+        }
         guard island.machine.state == .peek, peekTask != nil || peekHovered else { return }
         if pointerInside, !peekHovered {
             peekHovered = true
@@ -281,8 +303,31 @@ public final class IslandCoordinator: ScreenIslandDelegate {
         for screen in NSScreen.screens {
             guard let island = islands[ScreenMetrics(screen: screen).displayID] else { continue }
             let fullScreen = !preferences.showInFullScreen && ScreenQueries.frontmostAppIsFullScreen(on: screen)
-            island.setSuppressed(fullScreen)
+            island.setSuppressed(fullScreen || hiddenUntil != nil)
         }
+    }
+
+    // MARK: - Hide for a while (§4.2 right-click menu)
+
+    public private(set) var hiddenUntil: Date?
+    private var unhideTask: Task<Void, Never>?
+
+    /// Hides every island for `duration` (one wakeup when it comes back), or until `unhide()`.
+    public func hide(for duration: Duration) {
+        hiddenUntil = Date.now.addingTimeInterval(Double(duration.components.seconds))
+        refreshFullScreen()
+        unhideTask?.cancel()
+        unhideTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: duration)
+            guard !Task.isCancelled else { return }
+            self?.unhide()
+        }
+    }
+
+    public func unhide() {
+        unhideTask?.cancel()
+        hiddenUntil = nil
+        refreshFullScreen()
     }
 
     // MARK: - Observation (all notification-driven)

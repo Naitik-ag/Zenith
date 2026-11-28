@@ -147,6 +147,18 @@ struct PillPlacementTests {
         #expect(pill.placed(avoiding: [window])?.rect == pill.rect)
     }
 
+    @Test func autoHidingMenuBarHidesThePillAtRest() {
+        var m = Fixtures.external
+        m.menuBarAutoHides = true
+        let layout = IslandLayout(notch: NotchGeometry.compute(for: m))
+        #expect(layout.spec(for: .compact) == layout.spec(for: .dormant))
+        #expect(layout.spec(for: .expanded).height > 100)
+        var notched = Fixtures.mbp14
+        notched.menuBarAutoHides = true // the hardware notch is always there
+        let n = IslandLayout(notch: NotchGeometry.compute(for: notched))
+        #expect(n.spec(for: .compact) != n.spec(for: .dormant))
+    }
+
     @Test func realNotchNeverMoves() {
         let notch = NotchGeometry.compute(for: Fixtures.mbp14)
         #expect(notch.placed(avoiding: [notch.rect]) == notch)

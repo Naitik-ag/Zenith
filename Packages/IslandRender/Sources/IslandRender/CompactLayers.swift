@@ -56,11 +56,15 @@ enum ContentMotion {
 enum SymbolImage {
     private static var cache: [String: CGImage] = [:]
 
-    static func make(_ name: String, pointSize: CGFloat, weight: NSFont.Weight = .semibold, scale: CGFloat) -> CGImage? {
-        let key = "\(name)|\(pointSize)|\(weight.rawValue)|\(scale)"
+    /// The contextual accent (§5.3). M2 replaces this with the colour extracted from artwork.
+    static var accent: NSColor { .controlAccentColor }
+
+    static func make(_ name: String, pointSize: CGFloat, weight: NSFont.Weight = .semibold, scale: CGFloat, color: NSColor = .white) -> CGImage? {
+        let rgb = color.usingColorSpace(.sRGB) ?? color
+        let key = "\(name)|\(pointSize)|\(weight.rawValue)|\(scale)|\(rgb.redComponent),\(rgb.greenComponent),\(rgb.blueComponent)"
         if let c = cache[key] { return c }
         let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
-            .applying(.init(paletteColors: [.white]))
+            .applying(.init(paletteColors: [color]))
         guard let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config) else { return nil }
         var rect = CGRect(origin: .zero, size: img.size)
         let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(ceil(rect.width * scale)), pixelsHigh: Int(ceil(rect.height * scale)),
@@ -126,7 +130,7 @@ final class CompactContentLayer: CALayer {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for l in [leading, trailingIcon, trailingText] as [CALayer] { l.contentsScale = scale }
-        leading.contents = activity.flatMap { SymbolImage.make($0.symbol, pointSize: 14, scale: scale) }
+        leading.contents = activity.flatMap { SymbolImage.make($0.symbol, pointSize: 13, scale: scale, color: SymbolImage.accent) }
         if let text = activity?.trailingText {
             trailingText.string = text
             trailingText.isHidden = false
@@ -166,8 +170,11 @@ final class BubbleLayer: CAShapeLayer {
         super.init()
         actions = layerNoActions()
         bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
-        path = CGPath(ellipseIn: bounds, transform: nil)
+        path = CGPath(ellipseIn: bounds.insetBy(dx: 0.5, dy: 0.5), transform: nil)
         fillColor = CGColor(gray: 0, alpha: 1)
+        // A hairline ring so a bubble reads as part of the island, not as a menu-bar status item.
+        strokeColor = CGColor(gray: 1, alpha: 0.12)
+        lineWidth = 1
         icon.actions = layerNoActions()
         icon.contentsGravity = .resizeAspect
         let s = diameter * 0.5
@@ -188,15 +195,22 @@ final class BubbleLayer: CAShapeLayer {
         CATransaction.setDisableActions(true)
         contentsScale = scale
         icon.contentsScale = scale
-        icon.contents = SymbolImage.make(activity.symbol, pointSize: 11, scale: scale)
+        icon.contents = SymbolImage.make(activity.symbol, pointSize: 11, scale: scale, color: SymbolImage.accent)
         CATransaction.commit()
     }
 
-    /// Springs in from 0.6 (nothing scales from 0, §8).
+    /// Springs in from 0.6 (nothing scales from 0, §8); with Reduce Motion, a 150 ms fade.
     @MainActor
     func enter() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let o = CABasicAnimation(keyPath: "opacity")
+            o.fromValue = 0; o.toValue = 1; o.duration = 0.15
+            add(o, forKey: "enter.opacity")
+            return
+        }
         let a = CASpringAnimation(keyPath: "transform.scale")
         let t = MotionTokens.islandPeek
         a.mass = t.mass; a.stiffness = t.stiffness; a.damping = t.damping
@@ -208,7 +222,6 @@ final class BubbleLayer: CAShapeLayer {
         o.duration = ContentMotion.enterDuration
         o.timingFunction = ContentMotion.easeOutStrong
         add(o, forKey: "enter.opacity")
-        CATransaction.commit()
     }
 
     @MainActor
@@ -232,6 +245,7 @@ final class BubbleLayer: CAShapeLayer {
         CATransaction.setDisableActions(true)
         let from = presentation()?.position ?? position
         position = p
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { CATransaction.commit(); return }
         let a = CASpringAnimation(keyPath: "position")
         let t = MotionTokens.islandPeek
         a.mass = t.mass; a.stiffness = t.stiffness; a.damping = t.damping

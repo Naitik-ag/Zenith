@@ -91,6 +91,7 @@ public struct IslandLayout: Sendable, Equatable {
                 return IslandShapeSpec(bodyWidth: w * 0.6, height: 0, cornerRadius: 0, shoulderRadius: 0)
             }
         case .compact:
+            if notch.hidesAtRest { return spec(for: .dormant) }
             return IslandShapeSpec(
                 bodyWidth: compactWidth, height: h,
                 cornerRadius: Self.compactCornerRadius, shoulderRadius: Self.shoulderRadius
