@@ -44,6 +44,12 @@ playback is needed for a session to exist. `test` exiting 0 alone doesn't prove 
      there, and verify the copy's code-directory hash matches the bundled one before loading it.
    - The README's `xattr -dr com.apple.quarantine /Applications/Zenith.app` step and the Homebrew cask
      (which strips quarantine) both avoid the issue as well.
+   - **Seen for real during M0:** when perl tried to load the quarantined test copy, macOS showed the
+     user a Gatekeeper dialog offering **"Move to Bin"**, and the user clicked it. A Zenith user would
+     get this exact dialog from a quarantined adapter, and clicking it would delete the adapter from
+     inside the app bundle. So quarantine must be stripped **before the first perl spawn, every launch**,
+     never as a reaction to a failure. The provider must also survive a missing or trashed adapter: fall
+     back to AppleScript, and offer to restore the framework from the copy in Application Support.
 2. **Ad-hoc signing is enough. No Developer ID is needed for Now Playing.** The AppleScript fallback
    stays as a safety net in case a future macOS starts checking the loaded library's team ID.
 3. **Vendor upstream `ungive/mediaremote-adapter`** (BSD-3) under `Vendor/`, built by our own build
