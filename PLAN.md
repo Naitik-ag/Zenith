@@ -125,7 +125,7 @@ Henrik Ruscon, notarized) and its public changelog. ✅ = Zenith has it, ◐ = p
 | Surface | Notch-matched island, pill for notchless displays, all/main/selected/built-in display, Duo mode | ✅ notch, pill, display modes · ○ Duo (two islands on one screen) → M6 |
 | Surface | Notch width/height/offset tuning, force simulated notch, contrast outline | ○ → M3 (Settings › Display) |
 | Surface | Appearance styles: glass, frosted, progressive blur, stylized; accent/colored/monochrome/white | ○ → M3 (black stays default; one material + accent styles) |
-| Motion | "Natural movement", speed Smooth/Fast/Instant, HUD overshoot | ◐ springs + 1:1 gestures · ○ speed setting, HUD overshoot → fluidity pass (next) |
+| Motion | "Natural movement", speed Smooth/Fast/Instant, HUD overshoot | ✅ springs + 1:1 gestures, HUD overshoot · ○ speed setting |
 | Behaviour | Expand on hover, hover duration, tap to expand, peek duration, quick peek, idle activity + idle duration | ✅ hover/click · ○ durations as settings, idle activity → M3 |
 | Behaviour | Hide in full screen, hide in Mission Control, hide while gaming, hide from screen capture, haptics, launch at login, hide menu bar icon | ✅ full screen, capture, haptics · ○ Mission Control, gaming, launch at login, hide icon → M3 |
 | Gestures | Swipe to cycle / dismiss activity, swipe to toggle open, swipe horizontally to skip media | ✅ all |
@@ -135,7 +135,7 @@ Henrik Ruscon, notarized) and its public changelog. ✅ = Zenith has it, ◐ = p
 | Now Playing | Output volume slider, output device / AirPlay picker, Spotify depth, browser tab focus | ✅ output picker · ○ volume slider, browser tab focus |
 | Now Playing | Hide while the source app is frontmost, hide title extras ("– Remastered") | ✅ both (Settings) |
 | HUDs | Volume, brightness, keyboard backlight replacing the system HUD | ✅ (needs Accessibility) |
-| HUDs | Style options: show/hide percentage, label, symbol, device name, decibels; link settings between HUDs; BetterDisplay volume | ○ → M3 |
+| HUDs | Style options: show/hide percentage, label, symbol, device name, decibels; link settings between HUDs; BetterDisplay volume | ✅ colour (white/accent/coloured), glow, gradient, label (name/device/none), value (none/%/dB), overshoot bounce, linked or per-HUD, live preview in Settings · ○ BetterDisplay |
 | Battery | Charging, low battery threshold + warning, low power mode, sounds | ✅ events · ○ threshold setting, sounds |
 | Devices | AirPods/headphones connect with battery, 3D device animations | ✅ peek + battery (opt-in) · ○ device art |
 | Focus | Focus mode activity (DND, Sleep, Work, Personal, Driving, Fitness, Gaming, Mindfulness, Reading) | ○ → M4 (needs a reliable no-FDA method, §3.2) |

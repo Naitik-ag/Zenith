@@ -46,6 +46,32 @@ public struct SystemVolume {
         }
     }
 
+    /// The output's name ("MacBook Pro Speakers", "AirPods Pro").
+    public var deviceName: String? {
+        guard let d = device else { return nil }
+        return AudioOutputs.devices().first { $0.id == d }.map { Self.tidyName($0.name) }
+    }
+
+    /// "Debz’s AirPods Pro" → "AirPods Pro": the owner prefix only makes the HUD wider.
+    nonisolated public static func tidyName(_ name: String) -> String {
+        guard let r = name.range(of: #"^.+?['’]s\s+"#, options: .regularExpression) else { return name }
+        let rest = String(name[r.upperBound...])
+        return rest.isEmpty ? name : rest
+    }
+
+    /// The level in dB as the device reports it (main element, else channel 1).
+    public var decibels: Double? {
+        guard let d = device else { return nil }
+        for element in [kAudioObjectPropertyElementMain, 1] {
+            var a = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyVolumeDecibels, mScope: kAudioDevicePropertyScopeOutput, mElement: element)
+            guard AudioObjectHasProperty(d, &a) else { continue }
+            var v = Float32(0)
+            var size = UInt32(MemoryLayout<Float32>.size)
+            if AudioObjectGetPropertyData(d, &a, 0, nil, &size, &v) == noErr { return Double(v) }
+        }
+        return nil
+    }
+
     public var isMuted: Bool {
         get {
             guard let d = device else { return false }

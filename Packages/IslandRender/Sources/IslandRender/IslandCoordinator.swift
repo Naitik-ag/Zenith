@@ -86,6 +86,11 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
     /// Level HUD (volume, brightness, keyboard). Shown at once and updated in place on repeat
     /// presses. If the panel is open, the level shows inside it instead of morphing the island.
     public func showLevel(_ activity: Activity) {
+        var activity = activity
+        // Accent is contextual (PLAN §5.3): while music plays, the volume bar takes the album's colour.
+        if activity.level?.kind == .volume, let primary = arbiterResult.primary, primary.media != nil {
+            activity.tint = primary.tint
+        }
         if let open = islands.values.first(where: { $0.machine.state == .expanded }) {
             open.showInlineLevel(activity)
             return

@@ -94,29 +94,38 @@ public final class HUDController {
             return true
         }
         var muted = volume.isMuted
+        var bump = 0
         switch key.code {
         case .mute:
             if key.isRepeat { return true }
             muted.toggle()
             volume.isMuted = muted
         case .soundUp:
-            if muted { muted = false; volume.isMuted = false }
+            if muted { muted = false; volume.isMuted = false } else if level >= 1 { bump = 1 }
             level = LevelMath.step(level, up: true, fine: fine)
             volume.volume = level
         default:
+            if level <= 0 { bump = -1 }
             level = LevelMath.step(level, up: false, fine: fine)
             volume.volume = level
         }
-        sink.showLevel(Self.activity(.init(kind: .volume, value: level, muted: muted)))
+        sink.showLevel(Self.activity(.init(kind: .volume, value: level, muted: muted, deviceName: volume.deviceName,
+                                           decibels: volume.decibels, bump: bump, bumpCount: nextBump(bump))))
         return true
     }
 
     private func handleBrightness(_ key: MediaKey, fine: Bool, sink: ActivitySink) -> Bool {
         guard let b = brightness, let id = b.builtInDisplay, let current = b.brightness(of: id) else { return false }
         guard key.isDown else { return true }
-        let value = LevelMath.step(current, up: key.code == .brightnessUp, fine: fine)
+        let up = key.code == .brightnessUp
+        let bump = up && current >= 0.999 ? 1 : (!up && current <= 0.001 ? -1 : 0)
+        let value = LevelMath.step(current, up: up, fine: fine)
         b.setBrightness(value, of: id)
-        sink.showLevel(Self.activity(.init(kind: .brightness, value: value)))
+        let screenName = NSScreen.screens.first {
+            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == id
+        }?.localizedName
+        sink.showLevel(Self.activity(.init(kind: .brightness, value: value, deviceName: screenName,
+                                           bump: bump, bumpCount: nextBump(bump))))
         return true
     }
 
@@ -132,9 +141,17 @@ public final class HUDController {
         default:
             value = LevelMath.step(current, up: key.code == .illuminationUp, fine: fine)
         }
+        let bump = key.code == .illuminationUp && current >= 0.999 ? 1 : (key.code == .illuminationDown && current <= 0.001 ? -1 : 0)
         kb.brightness = value
-        sink.showLevel(Self.activity(.init(kind: .keyboard, value: value)))
+        sink.showLevel(Self.activity(.init(kind: .keyboard, value: value, bump: bump, bumpCount: nextBump(bump))))
         return true
+    }
+
+    /// Counts presses past either end, so each one replays the overshoot bounce.
+    private var bumps = 0
+    private func nextBump(_ bump: Int) -> Int {
+        if bump != 0 { bumps += 1 }
+        return bumps
     }
 
     /// One activity id for every level HUD, so switching from volume to brightness updates in place.

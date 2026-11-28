@@ -12,42 +12,166 @@ enum LevelHUDView {
     static func percent(_ v: Double) -> Int { Int((min(1, max(0, v)) * 100).rounded()) }
 }
 
-/// The level HUD as Alcove draws it: the island widens at notch height. Left ear: glyph and a short
-/// label; right ear: a short bar. No number: the bar is the value (VoiceOver still reads it).
+/// The level HUD as Alcove draws it: the island widens at notch height. Left ear: glyph and an
+/// optional label (name or device); right ear: the bar and an optional value. Styled per HUD kind
+/// (Settings › HUDs). Ear width is measured from the content (`HUDMetrics`), never squeezed.
 struct LevelEarsView: View {
     let level: LevelState
-    let tint: ActivityTint?
+    let style: HUDStyle
+    /// Album-art colour while music plays (volume, Accent style).
+    var tint: ActivityTint?
     /// Width of the camera housing between the ears (0 on a notchless pill).
     let cameraWidth: CGFloat
 
     var body: some View {
+        let fill = HUDPalette.fill(style.color, kind: level.kind, tint: tint)
         HStack(spacing: 0) {
-            HStack(spacing: 6) {
+            HStack(spacing: HUDMetrics.glyphGap) {
                 Image(systemName: level.symbol)
                     .font(IslandTokens.Glyph.hud)
-                    .foregroundStyle(level.muted ? IslandTokens.Color.secondary : IslandTokens.Color.primary)
+                    .foregroundStyle(level.muted ? IslandTokens.Color.secondary : HUDPalette.glyph(style.color, fill: fill))
                     .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 20, alignment: .leading)
-                Text(level.shortTitle)
-                    .font(IslandTokens.Font.compact)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .frame(width: HUDMetrics.glyphWidth, alignment: .leading)
+                if let label = style.labelText(for: level) {
+                    Text(label)
+                        .font(HUDMetrics.labelFont)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, IslandTokens.Space.l)
+            .padding(.leading, HUDMetrics.inset)
 
             Color.clear.frame(width: cameraWidth)
 
-            LevelBar(value: level.value, dimmed: level.muted, tint: tint)
-                .frame(height: 5)
-                .padding(.horizontal, IslandTokens.Space.l)
-                .frame(maxWidth: .infinity)
+            HStack(spacing: HUDMetrics.valueGap) {
+                HUDBar(level: level, style: style, fill: fill)
+                    .frame(height: 5)
+                if let text = style.valueText(for: level) {
+                    Text(text)
+                        .font(IslandTokens.Font.compact)
+                        .foregroundStyle(level.muted ? IslandTokens.Color.tertiaryText : IslandTokens.Color.secondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .frame(width: HUDMetrics.valueWidth(style: style, level: level), alignment: .trailing)
+                }
+            }
+            .padding(.horizontal, HUDMetrics.inset)
+            .frame(maxWidth: .infinity)
         }
         .animation(.linear(duration: 0.08), value: level.value)
         .animation(.easeOut(duration: 0.12), value: level.muted)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(level.title)
+        .accessibilityLabel(level.deviceName.map { "\(level.title), \($0)" } ?? level.title)
         .accessibilityValue(level.muted ? "Muted" : "\(LevelHUDView.percent(level.value)) percent")
+    }
+}
+
+/// Ear sizing for the level HUD, measured from the actual text so a long device name widens the
+/// island instead of shrinking the type, and "no label" doesn't leave an empty ear.
+public enum HUDMetrics {
+    static let inset: CGFloat = 16
+    static let glyphWidth: CGFloat = 20
+    static let glyphGap: CGFloat = 6
+    static let valueGap: CGFloat = 10
+    static let minBar: CGFloat = 72
+    static let labelFont = Font.system(size: 13, weight: .semibold)
+    nonisolated(unsafe) private static let nsLabelFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
+    nonisolated(unsafe) private static let nsValueFont: NSFont = {
+        let base = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        return NSFont(descriptor: base.fontDescriptor.withDesign(.rounded) ?? base.fontDescriptor, size: 13) ?? base
+    }()
+
+    private static func width(_ s: String, _ f: NSFont) -> CGFloat {
+        ceil((s as NSString).size(withAttributes: [.font: f]).width)
+    }
+
+    /// Fixed slot for the value, sized for its widest form so the bar never changes length.
+    static func valueWidth(style: HUDStyle, level: LevelState) -> CGFloat {
+        let template = style.value == .decibels && level.kind == .volume ? "\u{2212}00 dB" : "100%"
+        return width(template, nsValueFont)
+    }
+
+    /// One ear's width (both ears match, so the island stays symmetric about the camera).
+    public static func earWidth(style: HUDStyle, level: LevelState) -> CGFloat {
+        var left = inset + glyphWidth + inset
+        if let label = style.labelText(for: level) { left += glyphGap + width(label, nsLabelFont) }
+        var right = inset + minBar + inset
+        if style.valueText(for: level) != nil { right += valueGap + valueWidth(style: style, level: level) }
+        return min(200, max(64, left, right))
+    }
+}
+
+/// HUD colours: white (default), the accent (the album's colour while music plays, else the
+/// system accent), or one colour per HUD kind. All ≥ 4.5:1 on black.
+enum HUDPalette {
+    static func fill(_ c: HUDStyle.Color, kind: LevelState.Kind, tint: ActivityTint? = nil) -> Color {
+        switch c {
+        case .white: IslandTokens.Color.primary
+        case .accent: tint.map(Color.init) ?? IslandTokens.Color.accent
+        case .colored:
+            switch kind {
+            case .volume: Color(.sRGB, red: 0.25, green: 0.62, blue: 1.0)    // blue, lifted for 4.5:1 on black
+            case .brightness: Color(.sRGB, red: 1.0, green: 0.84, blue: 0.04) // sun yellow
+            case .keyboard: Color(.sRGB, red: 0.80, green: 0.55, blue: 1.0)   // violet
+            }
+        }
+    }
+
+    /// The glyph takes the bar's colour except in White, where it stays white. Same rule everywhere.
+    static func glyph(_ c: HUDStyle.Color, fill: Color) -> Color { c == .white ? IslandTokens.Color.primary : fill }
+}
+
+/// The HUD's bar. The fill is a full-width capsule slid left inside a capsule clip, so its round
+/// cap survives at low levels and the glow isn't squashed (transform-only, render-server friendly).
+/// Overshoot: a one-off ~300 ms stretch-and-settle when you press past either end (also on the
+/// first press, when the view is new). Off under Reduce Motion; glow and gradient off under
+/// Increase Contrast.
+struct HUDBar: View {
+    let level: LevelState
+    let style: HUDStyle
+    let fill: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var bounces = 0
+
+    var body: some View {
+        let dim = level.muted
+        let plain = contrast == .increased
+        let glow = style.glow && !dim && !plain
+        GeometryReader { geo in
+            let w = geo.size.width
+            let offset = -(1 - max(0, min(1, level.value))) * w
+            ZStack(alignment: .leading) {
+                Capsule().fill(IslandTokens.Color.tertiary)
+                Group {
+                    if style.gradient, !dim, !plain {
+                        Capsule().fill(LinearGradient(colors: [fill.opacity(0.7), fill], startPoint: .leading, endPoint: .trailing))
+                    } else {
+                        Capsule().fill(dim ? IslandTokens.Color.secondary : fill)
+                    }
+                }
+                .offset(x: offset)
+                .clipShape(Capsule())
+                // Glow from the visible fill only (a shadow of the clipped shape, drawn once per change).
+                .shadow(color: glow ? fill.opacity(style.color == .white ? 0.35 : 0.8) : .clear, radius: 4)
+            }
+        }
+        .keyframeAnimator(initialValue: 1.0, trigger: bounces) { content, stretch in
+            content.scaleEffect(x: stretch, y: 2 - stretch, anchor: level.bump < 0 ? .trailing : .leading)
+        } keyframes: { _ in
+            KeyframeTrack {
+                SpringKeyframe(1.05, duration: 0.10, spring: .snappy)
+                SpringKeyframe(1.0, duration: 0.22, spring: .smooth)
+            }
+        }
+        .onAppear { bounceIfNeeded() }
+        .onChange(of: level.bumpCount) { bounceIfNeeded() }
+    }
+
+    private func bounceIfNeeded() {
+        guard style.overshoot, !reduceMotion, level.bump != 0 else { return }
+        bounces += 1
     }
 }
 
@@ -82,15 +206,18 @@ struct LevelBar: View {
 struct InlineLevelView: View {
     let level: LevelState
     let tint: ActivityTint?
+    var style: HUDStyle = .default
+
+    private var fill: Color { HUDPalette.fill(style.color, kind: level.kind, tint: tint) }
 
     var body: some View {
         HStack(spacing: IslandTokens.Space.s) {
             Image(systemName: level.symbol)
                 .font(IslandTokens.Glyph.small)
-                .foregroundStyle(level.muted ? IslandTokens.Color.secondary : IslandTokens.Color.primary)
+                .foregroundStyle(level.muted ? IslandTokens.Color.secondary : HUDPalette.glyph(style.color, fill: fill))
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 18, alignment: .leading)
-            LevelBar(value: level.value, dimmed: level.muted, tint: tint)
+            HUDBar(level: level, style: style, fill: fill)
                 .frame(height: 4)
         }
         .animation(.linear(duration: 0.08), value: level.value)

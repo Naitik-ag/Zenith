@@ -16,7 +16,7 @@ public struct PulseStatus {
     }
 }
 
-/// The Settings window (PLAN.md §3.6): General · Live Activities · Appearance · About.
+/// The Settings window (PLAN.md §3.6): General · Live Activities · HUDs · Appearance · About.
 public struct SettingsView: View {
     @Bindable var prefs: ZenithPreferences
     let version: String
@@ -28,16 +28,26 @@ public struct SettingsView: View {
         self.pulse = pulse
     }
 
+    /// Debug/screenshot aid: `-ZenithSettingsTab hud` opens on that tab.
+    @State private var tab = UserDefaults.standard.string(forKey: "ZenithSettingsTab") ?? "general"
+
     public var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             GeneralSettings(prefs: prefs)
                 .tabItem { Label("General", systemImage: "gearshape") }
+                .tag("general")
             LiveActivitiesSettings(prefs: prefs, status: pulse)
                 .tabItem { Label("Live Activities", systemImage: "waveform") }
+                .tag("live")
+            HUDSettings(prefs: prefs, status: pulse)
+                .tabItem { Label("HUDs", systemImage: "speaker.wave.2") }
+                .tag("hud")
             AppearanceSettings(prefs: prefs)
                 .tabItem { Label("Appearance", systemImage: "paintpalette") }
+                .tag("appearance")
             AboutSettings(version: version)
                 .tabItem { Label("About", systemImage: "info.circle") }
+                .tag("about")
         }
         .frame(width: 500)
         .fixedSize(horizontal: false, vertical: true)
@@ -118,30 +128,6 @@ struct LiveActivitiesSettings: View {
 
     var body: some View {
         Form {
-            Section {
-                Toggle(isOn: $prefs.replaceSystemHUDs) {
-                    Text("Replace the volume and brightness pop-ups")
-                    Text("Volume, display and keyboard-light keys show their level in the island instead of macOS's corner pop-up.")
-                }
-                if prefs.replaceSystemHUDs, !hudActive {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                            .accessibilityHidden(true)
-                        Text("Needs Accessibility so Zenith can see the media keys. Until then, macOS shows its own pop-up. If Zenith is already ticked there, remove it with − and allow it again.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 8)
-                        Button("Open Accessibility Settings…") { status?.requestAccessibility() }
-                    }
-                }
-            } footer: {
-                Text("Hold ⌥⇧ while pressing a key for quarter steps. ⌥ alone still opens Sound or Displays settings.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-
             Section("Now Playing") {
                 Toggle(isOn: $prefs.nowPlayingEnabled) {
                     Text("Show what's playing")
@@ -219,6 +205,170 @@ struct LiveActivitiesSettings: View {
     private func refresh() {
         hudActive = status?.hudActive() ?? true
         waveformDenied = status?.waveformDenied() ?? false
+    }
+}
+
+struct HUDSettings: View {
+    @Bindable var prefs: ZenithPreferences
+    let status: PulseStatus?
+    @State private var hudActive = true
+    @State private var kind: LevelState.Kind = .volume
+    @State private var previewBumps = 0
+    @State private var previewValue = 0.62
+
+    private var style: Binding<HUDStyle> {
+        Binding(get: { prefs.hudStyle(for: kind) }, set: { prefs.setHUDStyle($0, for: kind) })
+    }
+
+    private var previewLevel: LevelState {
+        LevelState(kind: kind, value: previewValue,
+                   deviceName: kind == .volume ? "MacBook Pro Speakers" : (kind == .brightness ? "Built-in Retina Display" : nil),
+                   decibels: kind == .volume ? -14 : nil, bump: previewValue >= 1 ? 1 : 0, bumpCount: previewBumps)
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle(isOn: $prefs.replaceSystemHUDs) {
+                    Text("Replace the volume and brightness pop-ups")
+                    Text("Volume, display and keyboard-light keys show their level in the island instead of macOS's corner pop-up. Hold ⌥⇧ for quarter steps; ⌥ alone still opens Sound or Displays settings.")
+                }
+                if prefs.replaceSystemHUDs, !hudActive {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .accessibilityHidden(true)
+                        Text("Needs Accessibility so Zenith can see the media keys. Until then, macOS shows its own pop-up. If Zenith is already ticked there, remove it with − and allow it again.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        Button("Open Accessibility Settings…") { status?.requestAccessibility() }
+                    }
+                }
+            }
+
+            Group {
+                Section {
+                    HUDPreview(level: previewLevel, style: prefs.hudStyle(for: kind))
+                        .frame(height: 52)
+                        .listRowInsets(EdgeInsets())
+                        .contentShape(Rectangle())
+                        .onTapGesture(perform: playBounce)
+                        .accessibilityAction(named: "Play the bounce", playBounce)
+                        .help("Click to play the bounce")
+                    Toggle("Same style for every HUD", isOn: $prefs.linkHUDStyles)
+                    Picker(prefs.linkHUDStyles ? "Preview" : "Editing", selection: $kind) {
+                        Text("Volume").tag(LevelState.Kind.volume)
+                        Text("Brightness").tag(LevelState.Kind.brightness)
+                        Text("Keyboard").tag(LevelState.Kind.keyboard)
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                Section("Style") {
+                    Picker("Colour", selection: style.color) {
+                        Text("White").tag(HUDStyle.Color.white)
+                        Text("Accent").tag(HUDStyle.Color.accent)
+                        Text("Coloured").tag(HUDStyle.Color.colored)
+                    }
+                    .pickerStyle(.segmented)
+                    Toggle(isOn: style.glow) {
+                        Text("Glow")
+                        if prefs.hudStyle(for: kind).color == .accent {
+                            Text("Accent follows the album art while music plays.")
+                        }
+                    }
+                    Toggle("Gradient", isOn: style.gradient)
+                }
+
+                Section {
+                    Picker("Label", selection: style.label) {
+                        Text("Name").tag(HUDStyle.Label.title)
+                        Text("Device").tag(HUDStyle.Label.device)
+                        Text("None").tag(HUDStyle.Label.none)
+                    }
+                    Picker("Value", selection: style.value) {
+                        Text("None").tag(HUDStyle.Value.none)
+                        Text("Percentage").tag(HUDStyle.Value.percent)
+                        Text("Decibels").tag(HUDStyle.Value.decibels)
+                    }
+                    Toggle(isOn: style.overshoot) {
+                        Text("Bounce at 0% and 100%")
+                        Text("The bar stretches when you press past either end.")
+                    }
+                } header: {
+                    Text("Content")
+                } footer: {
+                    Text("Device shows the output (speakers, AirPods) or display. Decibels applies to volume; brightness shows a percentage.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .disabled(!prefs.replaceSystemHUDs)
+        }
+        .formStyle(.grouped)
+        .onAppear(perform: refresh)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+        .onChange(of: prefs.replaceSystemHUDs) {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(400))
+                refresh()
+            }
+        }
+        .onChange(of: prefs.hudStyle(for: kind).overshoot) { _, on in if on { playBounce() } }
+    }
+
+    /// Show the bounce where it really happens: at 100%, then back to the sample level.
+    private func playBounce() {
+        guard prefs.hudStyle(for: kind).overshoot else { return }
+        previewValue = 1
+        previewBumps += 1
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(700))
+            withAnimation(.linear(duration: 0.08)) { previewValue = 0.62 }
+        }
+    }
+
+    private func refresh() { hudActive = status?.hudActive() ?? true }
+}
+
+/// The HUD ears on a mock menu bar, at this Mac's real notch size and the real ear width,
+/// scaled down to fit the card with menu bar showing on both sides.
+struct HUDPreview: View {
+    let level: LevelState
+    let style: HUDStyle
+
+    var body: some View {
+        let real = NSScreen.screens.first.map { NotchGeometry.compute(for: ScreenMetrics(screen: $0)) }
+        let notchSize = real.flatMap { $0.kind == .notch ? $0.rect.size : nil } ?? CGSize(width: 185, height: 32)
+        let ear = HUDMetrics.earWidth(style: style, level: level)
+        let notch = NotchGeometry(kind: .notch, rect: CGRect(origin: .zero, size: notchSize),
+                                  screenFrame: CGRect(x: 0, y: 0, width: 1000, height: notchSize.height + 20))
+        let spec = IslandLayout(notch: notch, peekStyle: .ears(width: ear)).spec(for: .peek)
+        GeometryReader { geo in
+            let scale = min(1, geo.size.width * 0.86 / max(1, spec.topWidth))
+            ZStack(alignment: .top) {
+                LinearGradient(colors: [Color(white: 0.30), Color(white: 0.16)], startPoint: .top, endPoint: .bottom)
+                Rectangle().fill(Color.white.opacity(0.08)).frame(height: notchSize.height * scale) // menu bar
+                ZStack(alignment: .top) {
+                    Canvas { ctx, size in
+                        ctx.fill(Path(IslandPathBuilder.path(for: spec, centerX: size.width / 2)), with: .color(.black))
+                    }
+                    .frame(width: spec.topWidth + 4, height: spec.height + 2)
+                    LevelEarsView(level: level, style: style, cameraWidth: notchSize.width)
+                        .frame(width: spec.bodyWidth, height: notchSize.height)
+                        .environment(\.colorScheme, .dark)
+                        .foregroundStyle(.white)
+                }
+                .frame(width: spec.topWidth + 4)
+                .scaleEffect(scale, anchor: .top)
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .top) // centred, overflow trimmed by the scale
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 

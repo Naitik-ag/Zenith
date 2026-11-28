@@ -80,7 +80,7 @@ public struct IslandContentView: View {
             case .peek(let activity):
                 if let level = activity.level {
                     // Level HUDs live in the ears at notch height; nothing hangs below the menu bar.
-                    LevelEarsView(level: level, tint: activity.tint, cameraWidth: metrics.notchWidth)
+                    LevelEarsView(level: level, style: ZenithPreferences.shared.hudStyle(for: level.kind), tint: activity.tint, cameraWidth: metrics.notchWidth)
                         .frame(width: metrics.peekSize.width, height: metrics.notchHeight)
                 } else {
                     PeekView(activity: activity)
@@ -158,7 +158,7 @@ struct ExpandedPanelView: View {
             // The camera row stays pure black; only the ears carry anything.
             HStack(spacing: 0) {
                 if let level = model.inlineLevel?.level {
-                    InlineLevelView(level: level, tint: model.inlineLevel?.tint)
+                    InlineLevelView(level: level, tint: model.inlineLevel?.tint, style: ZenithPreferences.shared.hudStyle(for: level.kind))
                         .frame(width: max(0, (metrics.expandedSize.width - metrics.notchWidth) / 2 - PanelMetrics.inset - IslandTokens.Space.s))
                         .padding(.leading, PanelMetrics.inset)
                         .transition(.opacity)

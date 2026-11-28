@@ -28,6 +28,29 @@ public final class ZenithPreferences {
     public var trackChangePeeks: Bool { didSet { save(trackChangePeeks, "trackChangePeeks") } }
     /// Hide "(Remastered 2011)", "- Radio Edit" etc. in titles.
     public var cleanMediaTitles: Bool { didSet { save(cleanMediaTitles, "cleanMediaTitles") } }
+    // HUD styles (Alcove's HUD options): one per kind, or one shared when linked.
+    public var linkHUDStyles: Bool { didSet { save(linkHUDStyles, "linkHUDStyles") } }
+    public var hudStyles: [LevelState.Kind: HUDStyle] {
+        didSet {
+            let encoded = Dictionary(uniqueKeysWithValues: hudStyles.map { ($0.key.rawValue, $0.value) })
+            if let d = try? JSONEncoder().encode(encoded) { defaults.set(d, forKey: "hudStyles") }
+        }
+    }
+
+    /// The style a HUD of `kind` uses (the volume style when linked).
+    public func hudStyle(for kind: LevelState.Kind) -> HUDStyle {
+        hudStyles[linkHUDStyles ? .volume : kind] ?? .default
+    }
+
+    /// Edit the style for `kind` (all kinds when linked).
+    public func setHUDStyle(_ style: HUDStyle, for kind: LevelState.Kind) {
+        if linkHUDStyles {
+            for k in LevelState.Kind.allCases { hudStyles[k] = style }
+        } else {
+            hudStyles[kind] = style
+        }
+    }
+
     /// Bars follow the actual sound (Core Audio tap; asks for audio-capture permission).
     public var liveWaveform: Bool { didSet { save(liveWaveform, "liveWaveform") } }
     /// Hide the media activity while its own app is in front (you're already looking at it).
@@ -52,6 +75,12 @@ public final class ZenithPreferences {
         trackChangePeeks = Self.bool(defaults, "trackChangePeeks", true)
         cleanMediaTitles = Self.bool(defaults, "cleanMediaTitles", true)
         liveWaveform = Self.bool(defaults, "liveWaveform", false)
+        linkHUDStyles = Self.bool(defaults, "linkHUDStyles", true)
+        if let d = defaults.data(forKey: "hudStyles"), let raw = try? JSONDecoder().decode([String: HUDStyle].self, from: d) {
+            hudStyles = Dictionary(uniqueKeysWithValues: raw.compactMap { k, v in LevelState.Kind(rawValue: k).map { ($0, v) } })
+        } else {
+            hudStyles = [:]
+        }
         hideMediaWhileSourceActive = Self.bool(defaults, "hideMediaWhileSourceActive", false)
         batteryEnabled = Self.bool(defaults, "batteryEnabled", true)
         privacyIndicatorEnabled = Self.bool(defaults, "privacyIndicatorEnabled", true)

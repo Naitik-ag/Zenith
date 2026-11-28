@@ -86,7 +86,6 @@ public struct IslandLayout: Sendable, Equatable {
         case ears(width: CGFloat)
     }
     public var peekStyle: PeekStyle = .row
-    public static let levelEarWidth: CGFloat = 112
 
     public init(notch: NotchGeometry, panelSize: CGSize = IslandLayout.expandedSize, peekStyle: PeekStyle = .row) {
         self.notch = notch

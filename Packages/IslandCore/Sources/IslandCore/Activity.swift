@@ -181,15 +181,28 @@ public enum RepeatMode: Int, Sendable, Equatable, CaseIterable {
 
 /// A level HUD's value. `muted`/`unavailable` change the glyph and dim the bar.
 public struct LevelState: Sendable, Equatable {
-    public enum Kind: String, Sendable, Equatable { case volume, brightness, keyboard }
+    public enum Kind: String, Sendable, Equatable, CaseIterable, Codable { case volume, brightness, keyboard }
     public var kind: Kind
     public var value: Double
     public var muted: Bool
+    /// Output device for volume ("AirPods Pro"), the display or keyboard otherwise.
+    public var deviceName: String?
+    /// Volume in dB as the device reports it (nil when it doesn't).
+    public var decibels: Double?
+    /// A press past either end: −1 at 0%, +1 at 100%. `bumpCount` changes on every such press,
+    /// so the view can replay its overshoot bounce.
+    public var bump: Int
+    public var bumpCount: Int
 
-    public init(kind: Kind, value: Double, muted: Bool = false) {
+    public init(kind: Kind, value: Double, muted: Bool = false, deviceName: String? = nil, decibels: Double? = nil,
+                bump: Int = 0, bumpCount: Int = 0) {
         self.kind = kind
         self.value = value
         self.muted = muted
+        self.deviceName = deviceName
+        self.decibels = decibels
+        self.bump = bump
+        self.bumpCount = bumpCount
     }
 
     /// SF Symbol that matches the level, the way macOS picks its own HUD glyphs.
@@ -221,6 +234,57 @@ public struct LevelState: Sendable, Equatable {
         case .volume: "Volume"
         case .brightness: "Brightness"
         case .keyboard: "Keyboard Brightness"
+        }
+    }
+}
+
+/// How a level HUD looks (Alcove's HUD options). Codable, stored per HUD kind in preferences.
+public struct HUDStyle: Sendable, Equatable, Codable, Hashable {
+    public enum Color: String, Sendable, Codable, CaseIterable { case white, accent, colored }
+    public enum Label: String, Sendable, Codable, CaseIterable { case title, device, none }
+    public enum Value: String, Sendable, Codable, CaseIterable { case none, percent, decibels }
+
+    public var color: Color = .white
+    public var glow = false
+    public var gradient = false
+    public var label: Label = .title
+    public var value: Value = .none
+    /// Stretch-and-bounce when you press past 0% or 100%.
+    public var overshoot = true
+
+    public init(color: Color = .white, glow: Bool = false, gradient: Bool = false, label: Label = .title,
+                value: Value = .none, overshoot: Bool = true) {
+        self.color = color
+        self.glow = glow
+        self.gradient = gradient
+        self.label = label
+        self.value = value
+        self.overshoot = overshoot
+    }
+
+    public static let `default` = HUDStyle()
+
+    /// The value text for a level, or nil when the style shows none (or dB isn't available).
+    public func valueText(for level: LevelState) -> String? {
+        switch value {
+        case .none: return nil
+        case .percent: return "\(Int((min(1, max(0, level.value)) * 100).rounded()))%"
+        case .decibels:
+            let percent = "\(Int((min(1, max(0, level.value)) * 100).rounded()))%"
+            guard level.kind == .volume else { return percent }
+            if level.muted { return "−∞ dB" }
+            // Many USB/HDMI/AirPlay outputs report no dB: show percent rather than an empty slot.
+            guard let db = level.decibels, db.isFinite else { return percent }
+            return String(format: "%.0f dB", db).replacingOccurrences(of: "-", with: "\u{2212}")
+        }
+    }
+
+    /// The left-ear text: the HUD's name, the device, or nothing.
+    public func labelText(for level: LevelState) -> String? {
+        switch label {
+        case .title: level.shortTitle
+        case .device: level.deviceName ?? level.shortTitle
+        case .none: nil
         }
     }
 }

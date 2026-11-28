@@ -156,7 +156,9 @@ public final class ScreenIsland {
     }
 
     public func showPeek(_ activity: Activity) {
-        let style: IslandLayout.PeekStyle = activity.level != nil ? .ears(width: IslandLayout.levelEarWidth) : .row
+        let style: IslandLayout.PeekStyle = activity.level.map {
+            .ears(width: HUDMetrics.earWidth(style: ZenithPreferences.shared.hudStyle(for: $0.kind), level: $0))
+        } ?? .row
         let styleChanged = style != layout.peekStyle
         if styleChanged {
             layout.peekStyle = style
