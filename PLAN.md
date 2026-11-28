@@ -311,13 +311,13 @@ protocol IslandModule: AnyObject, Sendable {
 
 | Token | Spec | Used for |
 |---|---|---|
-| `island.expand` | spring response 0.50s, damping 0.80 (≈1.5% settle) | Dormant/Compact → Expanded (the "alive" island) |
-| `island.collapse` | spring response 0.46s, damping 0.78 (≈2% settle) | Any collapse: a liquid surface coming to rest ([ADR 0005](docs/decisions/0005-fluidity-pass.md)) |
+| `island.expand` | spring response 0.34s, damping 0.80 (≈1.5% settle) | Dormant/Compact → Expanded (the "alive" island) |
+| `island.collapse` | spring response 0.36s, damping 0.80 (≈1.5% settle) | Any collapse: a liquid surface coming to rest ([ADR 0005](docs/decisions/0005-fluidity-pass.md)) |
 | `island.fling` | spring seeded with gesture velocity, response 0.45s, damping 0.75 | Release after swipe/pull |
-| `island.peek` | spring response 0.40s, damping 0.70 | HUD/alert in and out |
-| `island.keyboard` | spring response 0.30s, damping 0.90 | Keyboard-triggered open/close |
+| `island.peek` | spring response 0.32s, damping 0.72 | HUD/alert in and out |
+| `island.keyboard` | spring response 0.26s, damping 0.90 | Keyboard-triggered open/close |
 | `hover.lift` / `hover.rest` | scale 1.075 about the top centre, 0.40s / 0.45 · back 0.44s / 0.71 | The pointer arrives, before hover intent opens the island |
-| `content.enter` | spring 0.51s / 0.62, 40ms after the shape starts: scale 0.8→1 about the top, ⅓-height travel down, opacity 0→1 (240ms), blur 10→0pt (280ms) | Panel and peek content arriving |
+| `content.enter` | spring 0.36s / 0.70, 40ms after the shape starts: scale 0.8→1 about the top, ⅓-height travel down, opacity 0→1 (200ms), blur 10→0pt (220ms) | Panel and peek content arriving |
 | `content.exit` | 120ms ease-out, all at once, no stagger | Panel content leaving |
 | `hud.level` | 80ms linear catch-up | Volume/brightness bar (frequent: barely animated) |
 | `press` | scale 0.97, 120ms ease-out-strong | Every button |

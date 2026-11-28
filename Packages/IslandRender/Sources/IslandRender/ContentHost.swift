@@ -184,7 +184,7 @@ final class ContentHost {
         let o = CABasicAnimation(keyPath: "opacity")
         o.fromValue = 0; o.toValue = 1
         o.beginTime = begin; o.fillMode = .backwards
-        o.duration = 0.24
+        o.duration = 0.2
         o.timingFunction = ContentMotion.easeOutStrong
         layer.add(o, forKey: "content.opacity")
         layer.add(spring("sublayerTransform", NSValue(caTransform3D: m), NSValue(caTransform3D: CATransform3DIdentity)), forKey: "content.enter")
@@ -192,12 +192,12 @@ final class ContentHost {
             let b = CABasicAnimation(keyPath: "filters.blur.inputRadius")
             b.fromValue = radius; b.toValue = 0
             b.beginTime = begin; b.fillMode = .backwards
-            b.duration = 0.28
+            b.duration = 0.22
             b.timingFunction = ContentMotion.easeOutStrong
             layer.add(b, forKey: "content.blur")
             // Drop the filter once it's done: a zero-radius filter would still render offscreen.
             Task { @MainActor [weak layer] in
-                try? await Task.sleep(for: .milliseconds(360))
+                try? await Task.sleep(for: .milliseconds(300))
                 guard let layer, layer.animation(forKey: "content.blur") == nil else { return }
                 layer.filters = nil
             }

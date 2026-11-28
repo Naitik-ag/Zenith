@@ -47,17 +47,17 @@ public struct SpringToken: Sendable, Equatable {
 /// Alcove's own demo (softer responses, a visible settle on every change; see ADR 0005).
 public enum MotionTokens {
     /// Alcove opens to near-final size in ≈ 0.2 s (frame-stepped, docs/design/alcove-reference.md).
-    public static let islandExpand = SpringToken(response: 0.42, dampingRatio: 0.80)
+    public static let islandExpand = SpringToken(response: 0.34, dampingRatio: 0.80)
     /// Collapse settles too (≈2% overshoot): a liquid surface coming to rest, not a shutter.
-    public static let islandCollapse = SpringToken(response: 0.46, dampingRatio: 0.78)
-    public static let islandPeek = SpringToken(response: 0.40, dampingRatio: 0.70)
-    public static let islandKeyboard = SpringToken(response: 0.30, dampingRatio: 0.90)
+    public static let islandCollapse = SpringToken(response: 0.36, dampingRatio: 0.80)
+    public static let islandPeek = SpringToken(response: 0.32, dampingRatio: 0.72)
+    public static let islandKeyboard = SpringToken(response: 0.26, dampingRatio: 0.90)
     public static let islandFling = SpringToken(response: 0.45, dampingRatio: 0.75)
     /// Pointer arrives: the island swells at once (scale 1.075) before hover intent opens it.
     public static let hoverLift = SpringToken(response: 0.40, dampingRatio: 0.45)
     public static let hoverRest = SpringToken(response: 0.44, dampingRatio: 0.71)
     /// Content arriving in Peek/Expanded: springs in from scale 0.8, a third of its height away.
-    public static let contentEnter = SpringToken(response: 0.44, dampingRatio: 0.66)
+    public static let contentEnter = SpringToken(response: 0.36, dampingRatio: 0.70)
     public static let hoverLiftScale: Double = 1.075
 
     /// Which spring drives a change between two states. Growing into Expanded is the "alive"
