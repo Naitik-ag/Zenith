@@ -14,6 +14,8 @@ public struct ScreenMetrics: Sendable, Equatable {
     /// Menu bar height on this screen (`frame.maxY - visibleFrame.maxY`, or the status bar thickness).
     public var menuBarHeight: CGFloat
     public var backingScale: CGFloat
+    /// `CGDirectDisplayID`, stable across resolution changes; 0 in fixtures.
+    public var displayID: UInt32 = 0
 
     public init(
         frame: CGRect,
@@ -87,6 +89,36 @@ public struct NotchGeometry: Sendable, Equatable {
     }
 }
 
+extension NotchGeometry {
+    /// Smallest pill worth showing; below this the content can't fit, so the pill hides instead.
+    public static let minimumPillWidth: CGFloat = 120
+    /// Breathing room kept between the pill and any menu-bar item.
+    public static let pillClearance: CGFloat = 8
+
+    /// Places the notchless pill dead centre in the menu bar, shrinking it (symmetrically, so it
+    /// stays centred) until it clears every obstruction: app menus on the left, status items on the
+    /// right. Returns `nil` when even the minimum pill would collide, and the pill hides (§4.3).
+    /// Real notches are never moved: the hardware decides where they are.
+    public func placed(avoiding obstructions: [CGRect]) -> NotchGeometry? {
+        guard kind == .pill else { return self }
+        let cx = rect.midX
+        var halfWidth = rect.width / 2
+        for o in obstructions where o.minY < rect.maxY && o.maxY > rect.minY { // same strip as the pill
+            if o.maxX <= cx {
+                halfWidth = min(halfWidth, cx - o.maxX - Self.pillClearance)
+            } else if o.minX >= cx {
+                halfWidth = min(halfWidth, o.minX - cx - Self.pillClearance)
+            } else {
+                return nil // an item straddles the centre
+            }
+        }
+        guard halfWidth * 2 >= Self.minimumPillWidth else { return nil }
+        var g = self
+        g.rect = CGRect(x: cx - halfWidth, y: rect.minY, width: halfWidth * 2, height: rect.height)
+        return g
+    }
+}
+
 extension CGRect {
     /// Snaps every edge to the nearest device pixel, so a 1x/2x/3x screen never gets a
     /// half-covered pixel row (which shows as a grey hairline next to the notch).
@@ -115,6 +147,7 @@ extension ScreenMetrics {
             menuBarHeight: menuBar > 0 ? menuBar : NSStatusBar.system.thickness,
             backingScale: screen.backingScaleFactor
         )
+        displayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
     }
 }
 #endif

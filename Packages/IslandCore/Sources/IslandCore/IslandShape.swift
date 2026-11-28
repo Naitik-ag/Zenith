@@ -51,7 +51,25 @@ public struct IslandLayout: Sendable, Equatable {
     /// Width of each compact "ear" either side of the camera for the primary activity.
     public static let compactEarWidth: CGFloat = 40
     public static let compactCornerRadius: CGFloat = 10
-    public static let peekExtraHeight: CGFloat = 12
+    public static let peekExtraHeight: CGFloat = 26
+    public static let peekMinWidth: CGFloat = 300
+    /// Side bubbles (secondary activities): circles just right of the compact island.
+    public static let bubbleGap: CGFloat = 6
+
+    /// On a notch the ears sit either side of the camera; on a pill there's no camera, so content
+    /// goes inside the pill and it doesn't need to grow.
+    public var compactWidth: CGFloat {
+        notch.kind == .notch ? notch.width + 2 * Self.compactEarWidth : notch.width
+    }
+
+    public var bubbleDiameter: CGFloat { max(16, notch.height - 6) }
+
+    /// Centre of side bubble `index` (0 or 1), in the stage's y-down space (`centerX` = island centre).
+    public func bubbleCenter(index: Int, centerX: CGFloat) -> CGPoint {
+        let d = bubbleDiameter
+        let x = centerX + compactWidth / 2 + Self.shoulderRadius + Self.bubbleGap + d / 2 + CGFloat(index) * (d + Self.bubbleGap)
+        return CGPoint(x: x, y: notch.height / 2)
+    }
     public static let peekCornerRadius: CGFloat = 14
     public static let expandedSize = CGSize(width: 640, height: 190)
     public static let expandedCornerRadius: CGFloat = 28
@@ -74,17 +92,17 @@ public struct IslandLayout: Sendable, Equatable {
             }
         case .compact:
             return IslandShapeSpec(
-                bodyWidth: w + 2 * Self.compactEarWidth, height: h,
+                bodyWidth: compactWidth, height: h,
                 cornerRadius: Self.compactCornerRadius, shoulderRadius: Self.shoulderRadius
             )
         case .peek:
             return IslandShapeSpec(
-                bodyWidth: w + 2 * Self.compactEarWidth, height: h + Self.peekExtraHeight,
+                bodyWidth: max(compactWidth, Self.peekMinWidth), height: h + Self.peekExtraHeight,
                 cornerRadius: Self.peekCornerRadius, shoulderRadius: Self.shoulderRadius
             )
         case .expanded:
             return IslandShapeSpec(
-                bodyWidth: max(Self.expandedSize.width, w + 2 * Self.compactEarWidth),
+                bodyWidth: max(Self.expandedSize.width, compactWidth),
                 height: Self.expandedSize.height,
                 cornerRadius: Self.expandedCornerRadius, shoulderRadius: Self.shoulderRadius
             )
