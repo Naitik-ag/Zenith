@@ -115,6 +115,38 @@ Legend: **P** = permission needed · ⚠️ = private API or fragile technique (
 ### 3.7 Later / community
 Weather (opt-in network), system stats, synced lyrics, per-app volume, DDC brightness for external displays, notification mirroring (research only: no public API, and Accessibility scraping is fragile).
 
+### 3.8 Alcove parity (user goal, 2026-11-29: "each and every feature Alcove has")
+
+Inventory taken from Alcove 1.7.7's own settings strings (installed from the user's DMG; Developer ID
+Henrik Ruscon, notarized) and its public changelog. ✅ = Zenith has it, ◐ = partly, ○ = not yet, with the milestone it lands in.
+
+| Area | Alcove feature | Zenith |
+|---|---|---|
+| Surface | Notch-matched island, pill for notchless displays, all/main/selected/built-in display, Duo mode | ✅ notch, pill, display modes · ○ Duo (two islands on one screen) → M6 |
+| Surface | Notch width/height/offset tuning, force simulated notch, contrast outline | ○ → M3 (Settings › Display) |
+| Surface | Appearance styles: glass, frosted, progressive blur, stylized; accent/colored/monochrome/white | ○ → M3 (black stays default; one material + accent styles) |
+| Motion | "Natural movement", speed Smooth/Fast/Instant, HUD overshoot | ◐ springs + 1:1 gestures · ○ speed setting, HUD overshoot → fluidity pass (next) |
+| Behaviour | Expand on hover, hover duration, tap to expand, peek duration, quick peek, idle activity + idle duration | ✅ hover/click · ○ durations as settings, idle activity → M3 |
+| Behaviour | Hide in full screen, hide in Mission Control, hide while gaming, hide from screen capture, haptics, launch at login, hide menu bar icon | ✅ full screen, capture, haptics · ○ Mission Control, gaming, launch at login, hide icon → M3 |
+| Gestures | Swipe to cycle / dismiss activity, swipe to toggle open, swipe horizontally to skip media | ✅ cycle, dismiss, open/close · ○ skip media by swipe → M3 |
+| Now Playing | Artwork, controls, scrubber, podcasts and live indicators, explicit badge | ✅ (LIVE) · ○ explicit badge |
+| Now Playing | Live waveform from real audio (audio capture permission), compact waveform toggle | ◐ animated bars · ○ real waveform via Core Audio process tap (asks for audio capture) → M3 |
+| Now Playing | Like/favourite, shuffle, repeat, playback speed, copy link, open in app, artwork flip on track change | ◐ open app · ○ the rest → M3 |
+| Now Playing | Output volume slider, output device / AirPlay picker, Spotify depth, browser tab focus | ○ → M3 |
+| Now Playing | Hide while the source app is frontmost, hide title extras ("– Remastered") | ○ → M3 |
+| HUDs | Volume, brightness, keyboard backlight replacing the system HUD | ✅ (needs Accessibility) |
+| HUDs | Style options: show/hide percentage, label, symbol, device name, decibels; link settings between HUDs; BetterDisplay volume | ○ → M3 |
+| Battery | Charging, low battery threshold + warning, low power mode, sounds | ✅ events · ○ threshold setting, sounds |
+| Devices | AirPods/headphones connect with battery, 3D device animations | ✅ peek + battery (opt-in) · ○ device art |
+| Focus | Focus mode activity (DND, Sleep, Work, Personal, Driving, Fitness, Gaming, Mindfulness, Reading) | ○ → M4 (needs a reliable no-FDA method, §3.2) |
+| Calendar | Calendar live activity, month view, event indicators, calendar colours, all-day, sound, time-to-leave (location: walking/driving/transit) | ○ → M4 (Today) |
+| Weather | Conditions, precipitation, show on empty day (location) | ○ → M4 (opt-in network) |
+| Notifications | Allowed notifications, duration, sound, reduce interruptions | ○ research (§3.7: no public API) |
+| Shelf | File tray | ○ → M3 |
+| Utilities | Keep awake, hourly chime, lock/unlock/sleep sounds | ○ keep awake → M4 · chime and sounds → M4 |
+| Lock Screen | Widgets: now playing, focus, weather, battery, connectivity, calendar; show on screen saver | ○ → M6 (experimental) |
+| App | Onboarding, updates, iCloud settings sync | ○ → M6 (no licence: Zenith is free) |
+
 ---
 
 ## 4. Interaction model
