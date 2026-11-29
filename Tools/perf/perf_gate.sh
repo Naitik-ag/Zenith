@@ -20,6 +20,16 @@ FAIL=0
 xcodebuild -project Zenith.xcodeproj -scheme Zenith -configuration Release -derivedDataPath build/dd build -quiet 2>&1 | grep -E "error:|warning:" | grep -v appintents
 [[ -d $APP ]] || { echo "FAIL build"; exit 1; }
 
+# xctrace occasionally hangs past --time-limit (seen once for 49 min): kill it after `limit + 45 s`.
+trace() { # seconds args...
+  local secs=$1; shift
+  xcrun xctrace record "$@" >/dev/null 2>&1 &
+  local T=$!
+  ( sleep $((secs + 45)); kill $T 2>/dev/null && echo "WARN  xctrace hung, killed" ) &
+  local W=$!
+  wait $T 2>/dev/null
+  kill $W 2>/dev/null
+}
 cpu() { ps -o cputime= -p $1 | awk -F'[:.]' '{ if (NF==3) print $1*60+$2+$3/100; else print $1*3600+$2*60+$3+$4/100 }'; }
 start_app() { pkill -x Zenith; sleep 1; open -n $APP --args "$@"; sleep 4; pgrep -x Zenith; }
 check() { # name value op limit unit
@@ -51,14 +61,14 @@ sleep 2; a=$(cpu $P); sleep 30; b=$(cpu $P)
 pct=$(echo "scale=3; ($b - $a) / 30 * 100" | bc)
 echo "morph700: cpu_seconds=$(echo "$b - $a" | bc) cpu_percent=$pct" | tee $OUT/morph700.txt
 check "Morph CPU" "$pct" "<" 3 "%"
-xcrun xctrace record --template 'Time Profiler' --attach $P --time-limit 15s --output $OUT/morph700_timeprofile.trace >/dev/null 2>&1
+trace 15 --template 'Time Profiler' --attach $P --time-limit 15s --output $OUT/morph700_timeprofile.trace
 footprint $P > $OUT/morph700_footprint.txt 2>&1
 
 echo "== 4. Hitches"
 for IV in 700 200; do
   P=$(start_app -ZenithBenchmarkCycles 500 -ZenithBenchmarkIntervalMs $IV -ZenithBenchmarkDelayMs 500)
   sleep 1
-  xcrun xctrace record --template 'Animation Hitches' --attach $P --time-limit 15s --output $OUT/hitches$IV.trace >/dev/null 2>&1
+  trace 15 --template 'Animation Hitches' --attach $P --time-limit 15s --output $OUT/hitches$IV.trace
   n=$(python3 -I Tools/perf/analyze_hitches.py $OUT/hitches$IV.trace | tee $OUT/hitches$IV.txt | sed -nE 's/^hitches: ([0-9]+).*/\1/p')
   check "Hitches, morph every ${IV} ms (15 s)" "${n:-999}" "==" 0 ""
 done

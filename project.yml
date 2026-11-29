@@ -76,6 +76,11 @@ targets:
         NSCalendarsFullAccessUsageDescription: "Zenith shows your next event in the island, counts down to it and lets you join video calls. Events stay on your Mac."
         NSCalendarsUsageDescription: "Zenith shows your next event in the island, counts down to it and lets you join video calls. Events stay on your Mac."
         NSAudioCaptureUsageDescription: "Zenith's live waveform moves with the sound your Mac is playing. Audio is analysed into four levels on your Mac; nothing is recorded or saved."
+        NSDesktopFolderUsageDescription: "Zenith shows the files you dropped in its tray, so you can drag them out again. It only looks at files you put there."
+        NSDocumentsFolderUsageDescription: "Zenith shows the files you dropped in its tray, so you can drag them out again. It only looks at files you put there."
+        NSDownloadsFolderUsageDescription: "Zenith shows the files you dropped in its tray, so you can drag them out again. It only looks at files you put there."
+        NSRemovableVolumesUsageDescription: "Zenith shows the files you dropped in its tray, so you can drag them out again. It only looks at files you put there."
+        NSNetworkVolumesUsageDescription: "Zenith shows the files you dropped in its tray, so you can drag them out again. It only looks at files you put there."
         NSAppleEventsUsageDescription: "Zenith controls Music or Spotify from the island when its Now Playing helper isn't available."
     settings:
       base:

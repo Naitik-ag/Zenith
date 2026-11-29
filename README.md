@@ -42,8 +42,14 @@ with AppKit and Core Animation. There's no Electron, no web view, and no telemet
   - Hold ⌥⇧ for quarter steps.
   - Keys Zenith can't handle pass through to macOS. That covers ⌥ (which opens settings), HDMI outputs and a closed lid.
 - **Battery:** plugged in, unplugged, fully charged, low battery, and Low Power Mode.
+- **Calendar** (opt-in): a countdown before each event, a Join button for video calls, and today's events beside a month view when nothing is playing.
 - **Camera and microphone in use.**
 - **AirPods and headphones** connecting, with battery levels (opt-in).
+
+**File tray**
+- Drag files toward the notch and the island opens a drop zone. Drop them to keep them for later.
+- Drag them back out into any app, or open, reveal, copy or AirDrop them from the tray.
+- Files are kept as bookmarks, never copied, so the tray takes no disk space and follows files you move.
 
 Everything is event-driven: nothing polls, and a feature you've turned off doesn't run at all.
 
@@ -102,7 +108,9 @@ Zenith asks only when you turn a feature on, and never asks for Screen Recording
 | Island, Now Playing, battery, camera/mic indicator | none |
 | Replacing the volume and brightness pop-ups | **Accessibility** (System Settings › Privacy & Security › Accessibility) |
 | AirPods and headphones | Bluetooth |
-| Music/Spotify controls, only if the Now Playing helper can't run | Automation |
+| Music/Spotify controls, Spotify shuffle/repeat | Automation |
+| Calendar events (opt-in) | Calendars |
+| File tray, after a relaunch, for files kept from Desktop, Documents or Downloads | Files and Folders (asked once per folder) |
 
 Builds are ad-hoc signed. macOS ties the Accessibility permission to the exact binary, so after rebuilding,
 untick and re-tick Zenith in that list.

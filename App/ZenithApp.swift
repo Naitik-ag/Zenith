@@ -83,6 +83,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.coordinator.setHoverLiftForTesting(true)
             }
         }
+        // `-ZenithPreviewTray none|approaching|targeted` (with `-ZenithPreviewTrayFiles "a:b"` to fill it).
+        if let mode = defaults.string(forKey: "ZenithPreviewTray") {
+            if let paths = defaults.string(forKey: "ZenithPreviewTrayFiles") {
+                FileShelf.shared.add(paths.split(separator: ":").map { URL(fileURLWithPath: String($0)) })
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2))
+                self.coordinator.showTrayForTesting(mode == "targeted" ? .targeted : mode == "approaching" ? .approaching : .none)
+            }
+        }
         if defaults.bool(forKey: "ZenithPreviewExpanded") {
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(2))

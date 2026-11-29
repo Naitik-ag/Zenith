@@ -34,9 +34,19 @@
 	<string>Zenith shows your next event in the island, counts down to it and lets you join video calls. Events stay on your Mac.</string>
 	<key>NSCalendarsUsageDescription</key>
 	<string>Zenith shows your next event in the island, counts down to it and lets you join video calls. Events stay on your Mac.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Zenith shows the files you dropped in its tray, so you can drag them out again. It only looks at files you put there.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Zenith shows the files you dropped in its tray, so you can drag them out again. It only looks at files you put there.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Zenith shows the files you dropped in its tray, so you can drag them out again. It only looks at files you put there.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>MIT License. Copyright © 2026 Debayan G and Zenith contributors.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Zenith shows the files you dropped in its tray, so you can drag them out again. It only looks at files you put there.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Zenith shows the files you dropped in its tray, so you can drag them out again. It only looks at files you put there.</string>
 </dict>
 </plist>

@@ -86,6 +86,7 @@ public final class ScreenIsland {
             guard let self else { return }
             self.delegate?.island(self, media: action)
         }
+        content.model.onPageChange = { [weak self] page in self?.setPage(page) }
         wireInput()
         refreshPillPlacement()
         updateSensorFrame()
@@ -189,7 +190,7 @@ public final class ScreenIsland {
 
     /// The panel is sized to what it shows (media player, a card, an empty line), not a fixed slab.
     private func updatePanelSize(for result: ArbiterResult, animated: Bool) {
-        let size = IslandContentView.panelSize(for: result, notchHeight: layout.notch.height)
+        let size = IslandContentView.panelSize(for: result, page: content.model.page, notchHeight: layout.notch.height)
         guard size != layout.panelSize else { return }
         layout.panelSize = size
         surface.setPanel(layout: layout)
@@ -266,7 +267,12 @@ public final class ScreenIsland {
         if pillBlocked, t.to != .dormant, t.from == .dormant { stage.orderFrontRegardless() }
 
         let result = delegate?.arbiterResult ?? .empty
-        if t.to == .expanded { updatePanelSize(for: result, animated: false) }
+        if t.to == .expanded {
+            // Every open starts on Home, except one a file drag caused (that opens on the tray).
+            if !dropSession, t.from != .expanded { content.model.page = .home }
+            updatePanelSize(for: result, animated: false)
+        }
+        if t.to != .expanded { content.model.drop = .none }
         // The morph takes over from the lift: release it alongside (opening) or after (settling at rest).
         if t.to == .expanded || t.to == .peek || !isOverSensors(Pointer.location) {
             surface.setLift(false, reduceMotion: reduce)
@@ -315,6 +321,12 @@ public final class ScreenIsland {
             sv.onMouseDown = { [weak self] in self?.pressed() }
             sv.onRightMouseDown = { [weak self, unowned sv] e in self?.showMenu(e, in: sv) }
             sv.onScroll = { [weak self] e in self?.scroll(e) }
+        }
+        for target in [sensor.sensorView as DropTarget, ears.sensorView, stage.stageView] {
+            target.dropHandler = DropHandler(
+                entered: { [weak self] in self?.dropEntered() },
+                exited: { [weak self] in self?.dropExited() },
+                perform: { [weak self] urls in self?.performDrop(urls) ?? false })
         }
         let st = stage.stageView
         st.onMouseDown = { [weak self] in self?.pressed() }
@@ -410,7 +422,9 @@ public final class ScreenIsland {
 
     private func pointerMoved(to p: CGPoint) {
         updateMouseCapture(at: p)
-        let inside = isInsideIsland(p)
+        // While a file drag is near the notch, the whole approach zone counts as inside: the island
+        // stays open as the file travels to it, and closes once the drag moves away.
+        let inside = isInsideIsland(p) || (dropSession && isInDropZone(p))
         setPointerInside(inside)
         guard gesture == nil else { return }
         if machine.state == .peek, inside, hoverTask == nil || hoverTask!.isCancelled {
@@ -444,6 +458,77 @@ public final class ScreenIsland {
     private func cancelCollapse() {
         collapseTask?.cancel()
         collapseTask = nil
+    }
+
+    // MARK: - File tray (§3.3, §4.2 drag-and-drop)
+
+    /// A file drag is in progress and has come near this island's notch.
+    private var dropSession = false
+
+    /// Accept files dragged onto the island (Settings › General › File tray).
+    public func setAcceptsFiles(_ on: Bool) {
+        for target in [sensor.sensorView as DropTarget, ears.sensorView, stage.stageView] { target.acceptsFiles = on }
+        if !on, content.model.page == .tray { setPage(.home) }
+    }
+
+    /// Called as a file drag moves near the notch (and when one first enters the island itself).
+    /// Opens the panel on the tray with the drop zone showing.
+    public func dragApproached() {
+        guard !suppressed else { return }
+        if !dropSession {
+            dropSession = true
+            hoverTask?.cancel()
+        }
+        cancelCollapse()
+        if content.model.drop == .none { content.model.drop = .approaching }
+        if content.model.page != .tray {
+            content.model.page = .tray
+            if machine.state == .expanded { updatePanelSize(for: delegate?.arbiterResult ?? .empty, animated: true) }
+        }
+        if machine.state != .expanded { apply(machine.handle(.press)) }
+        updateMouseCapture(at: Pointer.location)
+    }
+
+    /// The drag finished (dropped anywhere, or cancelled). Normal hover rules take over again.
+    public func dragEnded() {
+        guard dropSession else { return }
+        dropSession = false
+        if content.model.drop != .none { content.model.drop = .none }
+        if machine.state == .expanded { pointerMoved(to: Pointer.location) }
+    }
+
+    func isInDropZone(_ p: CGPoint) -> Bool {
+        ShelfRules.isNearNotch(p, notchMidX: layout.notch.midX, top: layout.notch.screenFrame.maxY)
+    }
+
+    private func dropEntered() {
+        dragApproached()
+        if machine.state == .expanded, content.model.drop != .targeted {
+            content.model.drop = .targeted
+            // Felt while the finger is still down: "it'll land" (a haptic on release isn't felt).
+            haptic()
+        }
+    }
+
+    private func dropExited() {
+        if content.model.drop == .targeted { content.model.drop = dropSession ? .approaching : .none }
+    }
+
+    private func performDrop(_ urls: [URL]) -> Bool {
+        guard !urls.isEmpty else { return false }
+        content.model.shelf.add(urls)
+        content.model.drop = .none
+        NSAccessibility.post(element: stage.stageView, notification: .announcementRequested,
+                             userInfo: [.announcement: urls.count == 1 ? "Added \(urls[0].lastPathComponent) to the tray" : "Added \(urls.count) items to the tray",
+                                        .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        if machine.state != .expanded { apply(machine.handle(.press)) }
+        return true
+    }
+
+    private func setPage(_ page: PanelPage) {
+        guard page != content.model.page else { return }
+        content.model.page = page
+        updatePanelSize(for: delegate?.arbiterResult ?? .empty, animated: machine.state == .expanded)
     }
 
     // MARK: - Trackpad gestures (§4.2)
@@ -493,7 +578,9 @@ public final class ScreenIsland {
                     g.canCycle = g.startState == .compact && (delegate?.island(self, canCycleForward: g.dx < 0) ?? false)
                     // In the open panel a sideways swipe on media skips (Alcove); in Compact it always
                     // switches activities, so the same gesture never changes meaning with context.
-                    if g.startState == .expanded, let m = delegate?.arbiterResult.primary?.media, m.canControl {
+                    // Not on the tray page: there a sideways swipe scrolls the tiles.
+                    if g.startState == .expanded, content.model.page == .home,
+                       let m = delegate?.arbiterResult.primary?.media, m.canControl {
                         g.skipsMedia = m.capabilities.contains(.nextPrevious) || m.capabilities.contains(.skipInterval)
                     }
                 }

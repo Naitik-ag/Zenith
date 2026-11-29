@@ -30,6 +30,8 @@ public enum IslandTokens {
         public static let title = SwiftUI.Font.system(size: 17, weight: .semibold)
         public static let body = SwiftUI.Font.system(size: 13)
         public static let caption = SwiftUI.Font.system(size: 11, weight: .medium)
+        /// File names under tray tiles.
+        public static let tileLabel = SwiftUI.Font.system(size: 11, weight: .medium)
     }
 
     public enum Space {
@@ -52,6 +54,12 @@ public enum IslandTokens {
 
     /// Scrubber fill: light grey chrome (the artwork carries the colour).
     public static let scrubFill = ActivityTint(red: 0.86, green: 0.86, blue: 0.88)
+
+    /// Corner radii for panel content.
+    public enum Radius {
+        public static let tile: CGFloat = 10
+        public static let zone: CGFloat = 14
+    }
 
     /// Minimum hit target in the panel (§10).
     public static let hitTarget: CGFloat = 28

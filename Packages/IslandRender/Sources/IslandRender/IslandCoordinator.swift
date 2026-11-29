@@ -35,6 +35,7 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
     private var skyLight: SkyLightSpace?
     private var activeDisplay: UInt32?
     private var allowsCapture = false
+    private let dragWatcher = DragWatcher()
     private var outline = false
 
     public init(preferences: ZenithPreferences = .shared) {
@@ -45,6 +46,7 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
         rebuildIslands()
         observeSystem()
         observePreferences()
+        setupFileTray()
         toggleKey = HotKeyCenter.shared.register(keyCode: kVK_Space, modifiers: controlKey | optionKey) { [weak self] in
             self?.toggleFromKeyboard()
         }
@@ -244,6 +246,13 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
     public var showsOutline: Bool { outline }
 
     /// Screenshot/measurement helper: apply the hover lift on every island without a pointer.
+    /// Screenshot aid: open the tray as if a file drag were near (`.approaching`/`.targeted`) or just show it.
+    public func showTrayForTesting(_ drop: TrayDrop) {
+        guard let island = targetIsland() else { return }
+        island.dragApproached()
+        island.content.model.drop = drop
+    }
+
     public func setHoverLiftForTesting(_ on: Bool) {
         for i in islands.values { i.surface.setLift(on, reduceMotion: false) }
     }
@@ -324,6 +333,7 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
                 island.setAllowsCapture(allowsCapture)
                 island.activitiesChanged(arbiterResult, showBubbles: preferences.showSideBubbles)
                 island.content.model.calendar = calendar
+                island.setAcceptsFiles(preferences.fileTrayEnabled)
                 if preferences.isPaused { island.setPaused(true) }
                 islands[id] = island
                 island.show()
@@ -414,6 +424,7 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
             _ = preferences.showSideBubbles
             _ = preferences.isPaused
             _ = preferences.pinnedSpace
+            _ = preferences.fileTrayEnabled
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 self?.preferencesChanged()
@@ -443,7 +454,30 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
             i.setFullScreenBehavior(p.showInFullScreen)
             i.setPaused(p.isPaused)
             i.activitiesChanged(arbiterResult, showBubbles: p.showSideBubbles)
+            i.setAcceptsFiles(p.fileTrayEnabled)
         }
+        updateDragWatcher()
         refreshFullScreen()
+    }
+
+    // MARK: - File tray
+
+    private func setupFileTray() {
+        dragWatcher.isNearNotch = { [weak self] p in self?.islandNear(p) != nil }
+        dragWatcher.isInsideIsland = { [weak self] p in self?.islands.values.contains { $0.isInsideIsland(p) } ?? false }
+        dragWatcher.onMove = { [weak self] p in
+            guard let self, !self.preferences.isPaused, self.hiddenUntil == nil else { return }
+            self.islandNear(p)?.dragApproached()
+        }
+        dragWatcher.onEnd = { [weak self] in self?.islands.values.forEach { $0.dragEnded() } }
+        updateDragWatcher()
+    }
+
+    private func islandNear(_ p: CGPoint) -> ScreenIsland? {
+        islands.values.first { !$0.isSuppressed && $0.isInDropZone(p) }
+    }
+
+    private func updateDragWatcher() {
+        if preferences.fileTrayEnabled { dragWatcher.start() } else { dragWatcher.stop() }
     }
 }

@@ -20,12 +20,22 @@ public final class IslandContentModel {
     public var inlineLevel: Activity?
     /// The idle panel's calendar side: off, access denied, or the month's events.
     public var calendar: CalendarPanelState = .off
+    /// Home (media, calendar) or the file tray.
+    public var page: PanelPage = .home
+    /// A file drag near the notch (drop zone shown) or over the panel (drop will land).
+    public var drop: TrayDrop = .none
+    @ObservationIgnored public let shelf: FileShelf
+    /// The user picked a tab; the island resizes the panel to fit.
+    @ObservationIgnored public var onPageChange: (PanelPage) -> Void = { _ in }
     @ObservationIgnored public var onOpenSettings: () -> Void = {}
     @ObservationIgnored public var onFocus: (String) -> Void = { _ in }
     @ObservationIgnored public var onMedia: (MediaAction) -> Void = { _ in }
     @ObservationIgnored public var onOpenURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
 
-    public init() {}
+    public init(shelf: FileShelf = .shared) { self.shelf = shelf }
+
+    /// Whether the Home/Tray tabs show: once the tray holds something (or while a drop is under way).
+    public var showsPageTabs: Bool { ZenithPreferences.shared.fileTrayEnabled && (!shelf.isEmpty || page == .tray) }
 }
 
 /// Geometry the content needs, all in points, measured from the top of the screen.
@@ -67,7 +77,8 @@ public struct IslandContentView: View {
     }
 
     /// Panel sizes (below the camera row): as small as the content allows (PLAN.md §5, "minimal").
-    public static func panelSize(for result: ArbiterResult, notchHeight h: CGFloat) -> CGSize {
+    public static func panelSize(for result: ArbiterResult, page: PanelPage = .home, notchHeight h: CGFloat) -> CGSize {
+        if page == .tray { return CGSize(width: 384, height: h + TrayMetrics.height) }
         let others = !(result.bubbles.isEmpty && result.waiting.isEmpty)
         let extra: CGFloat = others ? PanelMetrics.othersWidth + IslandTokens.Space.l : 0
         // Media and the idle calendar share one footprint (Alcove's ≈ 360 × 185 including the camera band).
@@ -168,12 +179,19 @@ struct ExpandedPanelView: View {
                         .transition(.opacity)
                 }
                 Spacer()
+                if model.showsPageTabs {
+                    PageTabs(page: model.page, count: model.shelf.files.count, onSelect: model.onPageChange)
+                        .padding(.trailing, PanelMetrics.inset - 6)
+                        .transition(.opacity)
+                }
             }
             .frame(height: metrics.notchHeight)
             .animation(.easeOut(duration: 0.15), value: model.inlineLevel == nil)
 
             HStack(alignment: .center, spacing: IslandTokens.Space.l) {
-                if let primary = model.activities.primary {
+                if model.page == .tray {
+                    TrayView(shelf: model.shelf, drop: model.drop)
+                } else if let primary = model.activities.primary {
                     if primary.media != nil {
                         // One thing at a time, like Alcove; other activities are a swipe away.
                         MediaCard(activity: primary, onAction: model.onMedia)
@@ -197,7 +215,7 @@ struct ExpandedPanelView: View {
             }
             .padding(.horizontal, PanelMetrics.inset)
             .padding(.top, IslandTokens.Space.s)
-            .padding(.bottom, IslandTokens.Space.m)
+            .padding(.bottom, model.page == .tray ? IslandTokens.Space.l : IslandTokens.Space.m)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
     }

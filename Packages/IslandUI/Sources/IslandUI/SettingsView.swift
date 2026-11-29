@@ -75,6 +75,7 @@ public struct SettingsView: View {
 
 struct GeneralSettings: View {
     @Bindable var prefs: ZenithPreferences
+    var shelf: FileShelf = .shared
 
     var body: some View {
         Form {
@@ -116,6 +117,21 @@ struct GeneralSettings: View {
                     Text("On the display you're using").tag(DisplayMode.followCursor)
                 }
                 Toggle("Show in full-screen apps", isOn: $prefs.showInFullScreen)
+            }
+
+            Section("File Tray") {
+                Toggle(isOn: $prefs.fileTrayEnabled) {
+                    Text("Keep files dragged to the notch")
+                    Text("Drag files toward the notch to drop them in the tray, then drag them out into any app.")
+                }
+                if !shelf.isEmpty {
+                    LabeledContent("In the tray") {
+                        HStack(spacing: 10) {
+                            Text(shelf.summary).foregroundStyle(.secondary)
+                            Button("Clear") { shelf.removeAll() }
+                        }
+                    }
+                }
             }
 
             Section {

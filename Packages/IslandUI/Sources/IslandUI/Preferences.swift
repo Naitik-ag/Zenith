@@ -67,6 +67,8 @@ public final class ZenithPreferences {
     public var privacyIndicatorEnabled: Bool { didSet { save(privacyIndicatorEnabled, "privacyIndicatorEnabled") } }
     /// Off until the user turns it on: it triggers the Bluetooth permission prompt (§9).
     public var bluetoothDevicesEnabled: Bool { didSet { save(bluetoothDevicesEnabled, "bluetoothDevicesEnabled") } }
+    /// Drag files onto the notch to keep them in the tray (Alcove's File Tray).
+    public var fileTrayEnabled: Bool { didSet { save(fileTrayEnabled, "fileTrayEnabled") } }
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -97,6 +99,7 @@ public final class ZenithPreferences {
         batteryEnabled = Self.bool(defaults, "batteryEnabled", true)
         privacyIndicatorEnabled = Self.bool(defaults, "privacyIndicatorEnabled", true)
         bluetoothDevicesEnabled = Self.bool(defaults, "bluetoothDevicesEnabled", false)
+        fileTrayEnabled = Self.bool(defaults, "fileTrayEnabled", true)
     }
 
     private func save(_ value: Any, _ key: String) { defaults.set(value, forKey: key) }

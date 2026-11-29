@@ -142,7 +142,7 @@ Henrik Ruscon, notarized) and its public changelog. ✅ = Zenith has it, ◐ = p
 | Calendar | Calendar live activity, month view, event indicators, calendar colours, all-day, sound, time-to-leave (location: walking/driving/transit) | ✅ countdown activity, start peek with Join, month view with event dots and day hover, calendar colours, all-day, sound, calendar choice ([ADR 0008](docs/decisions/0008-calendar.md)) · ○ time-to-leave (needs location) |
 | Weather | Conditions, precipitation, show on empty day (location) | ○ → M4 (opt-in network) |
 | Notifications | Allowed notifications, duration, sound, reduce interruptions | ○ research (§3.7: no public API) |
-| Shelf | File tray | ○ → M3 |
+| Shelf | File tray | ✅ drag toward the notch, drop zone, tiles with drag-out, open/reveal/copy/AirDrop/remove, kept as bookmarks ([ADR 0009](docs/decisions/0009-file-tray.md)) |
 | Utilities | Keep awake, hourly chime, lock/unlock/sleep sounds | ○ keep awake → M4 · chime and sounds → M4 |
 | Lock Screen | Widgets: now playing, focus, weather, battery, connectivity, calendar; show on screen saver | ○ → M6 (experimental) |
 | App | Onboarding, updates, iCloud settings sync | ○ → M6 (no licence: Zenith is free) |

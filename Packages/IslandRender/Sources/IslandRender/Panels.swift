@@ -59,8 +59,54 @@ public final class SensorPanel: IslandPanel {
     }
 }
 
+/// What a view does with files dragged onto it (the island forwards these to the tray).
 @MainActor
-public final class SensorView: NSView {
+struct DropHandler {
+    var entered: () -> Void
+    var exited: () -> Void
+    var perform: ([URL]) -> Bool
+}
+
+/// A Zenith view that can take files dragged onto the island. Registers for file URLs only while
+/// the tray is on, so with it off a drag over the notch passes straight through.
+@MainActor
+protocol DropTarget: NSView {
+    var dropHandler: DropHandler? { get set }
+    var acceptsFiles: Bool { get set }
+}
+
+extension DropTarget {
+    func updateDragRegistration() {
+        if acceptsFiles { registerForDraggedTypes([.fileURL]) } else { unregisterDraggedTypes() }
+    }
+
+    static func fileURLs(from info: NSDraggingInfo) -> [URL] {
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
+        return info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL] ?? []
+    }
+
+    func dropEntered(_ info: NSDraggingInfo) -> NSDragOperation {
+        guard acceptsFiles, !Self.fileURLs(from: info).isEmpty else { return [] }
+        dropHandler?.entered()
+        return .copy
+    }
+
+    func dropPerform(_ info: NSDraggingInfo) -> Bool {
+        let urls = Self.fileURLs(from: info)
+        guard acceptsFiles, !urls.isEmpty else { return false }
+        return dropHandler?.perform(urls) ?? false
+    }
+}
+
+@MainActor
+public final class SensorView: NSView, DropTarget {
+    var dropHandler: DropHandler?
+    var acceptsFiles = false { didSet { if acceptsFiles != oldValue { updateDragRegistration() } } }
+    public override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { dropEntered(sender) }
+    public override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { acceptsFiles ? .copy : [] }
+    public override func draggingExited(_ sender: NSDraggingInfo?) { dropHandler?.exited() }
+    public override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { dropPerform(sender) }
+
     public var onEnter: ((NSEvent) -> Void)?
     public var onMove: ((NSEvent) -> Void)?
     public var onExit: (() -> Void)?
@@ -113,7 +159,23 @@ public final class StagePanel: IslandPanel {
 }
 
 @MainActor
-public final class StageView: NSView {
+public final class StageView: NSView, DropTarget {
+    var dropHandler: DropHandler?
+    var acceptsFiles = false { didSet { if acceptsFiles != oldValue { updateDragRegistration() } } }
+    public override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        contains(convert(sender.draggingLocation, from: nil)) ? dropEntered(sender) : []
+    }
+    public override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        // Only the island's shape takes the drop; the rest of the stage is empty air.
+        let inside = acceptsFiles && contains(convert(sender.draggingLocation, from: nil))
+        if !inside { dropHandler?.exited() } else { dropHandler?.entered() }
+        return inside ? .copy : []
+    }
+    public override func draggingExited(_ sender: NSDraggingInfo?) { dropHandler?.exited() }
+    public override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        contains(convert(sender.draggingLocation, from: nil)) && dropPerform(sender)
+    }
+
     /// Point-in-shape test in this view's y-down coordinate space (top of screen = 0).
     var contains: @MainActor (CGPoint) -> Bool
     public var onMouseDown: (() -> Void)?
