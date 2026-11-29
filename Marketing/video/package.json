@@ -1,0 +1,23 @@
+{
+  "name": "zenith-video",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Zenith product video, drawn in code with Remotion",
+  "scripts": {
+    "studio": "remotion studio",
+    "render": "npm run render:wide && npm run render:square",
+    "render:wide": "remotion render Zenith out/zenith-1080p.mp4 --video-bitrate=14M",
+    "render:square": "remotion render ZenithSquare out/zenith-square.mp4 --video-bitrate=9M",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.547",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.547"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.32",
+    "typescript": "7.0.2"
+  }
+}
