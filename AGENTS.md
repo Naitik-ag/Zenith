@@ -69,8 +69,10 @@ Tools/
   perf/                  perf_gate.sh, measure.sh, hitch analysis scripts
   release/               make_dmg.sh, dmg_background.swift, dmg_settings.py (dmgbuild)
   icon/make_icon.swift   Draws the app icon (style "glow" ships)
+  dev/build.sh           Quick build printing only errors and warnings ("build exit: 0" = success)
+  dev/shot_window.sh     Screenshot one Zenith window with transparency (Settings, panel, HUD)
 Tests/                   IslandCoreTests (XCTest + Swift Testing), ProvidersTests
-docs/decisions/          ADRs, one per milestone or significant decision (0001–0013)
+docs/decisions/          ADRs, one per milestone or significant decision (0001–0014)
 docs/releases/           Release notes per version
 PLAN.md                  Product and engineering plan (states, budgets, roadmap)
 design.md                Design language: shape, colour, type, motion, components
@@ -144,6 +146,24 @@ Pass these as launch arguments (`open -n Zenith.app --args -Flag VALUE`). Most a
 
 The island is hidden from screen capture, so screenshots need `-ZenithAllowCapture YES`. Screenshots also show the pixels under the hardware notch: content that looks fine in a screenshot can still sit under the camera on a real screen. Check geometry against `layout.notch`, not by eye.
 
+## Releasing (checklist)
+
+1. Bump `CFBundleShortVersionString` and `CFBundleVersion` in `project.yml`, then run `xcodegen generate`.
+2. Write `docs/releases/<version>.md` (what's new, installing, requirements). Link install help to `INSTALL.md#opening-it-the-first-time`.
+3. Build, run the tests and the perf gate. If the dormant number misses, A/B it against the previous release's DMG before blaming the change (see ADR 0014).
+4. Run `Tools/release/make_dmg.sh` **on the maintainer's Mac**: the stable signing identity is in its keychain. Mount the DMG and check the window, the signature (`codesign -dr -`) and that there's no `get-task-allow`.
+5. To try it as a user would, copy the DMG to `~/Downloads` and mark it quarantined (`xattr -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;" <dmg>`).
+6. Commit and push, then `gh release create v<version> <dmg> <dmg>.sha256 --target $(git rev-parse HEAD) --title "Zenith <version>" --notes-file <notes> --latest`. Use the full SHA: GitHub rejects short ones. Publish as a normal release, not a pre-release, so `releases/latest` points at it.
+7. Download it through `releases/latest/download/…` and compare the SHA-256.
+
+## Screenshots
+
+- The island hides from capture: launch with `-ZenithAllowCapture YES`.
+- Capture Zenith's own window (`Tools/dev/shot_window.sh`), not a screen region. You get a transparent background, no private desktop content, and an island shape that's visible even on a dark menu bar.
+- Use `-islandMaterial black` for README images (Blur turns grey without a backdrop).
+- Previews and peeks are short-lived: tune the delay or take a burst. A locked screen makes capture fail.
+- For Now Playing, play the test track: `swiftc -O Tools/perf/nowplaying_player.swift -o /tmp/npplayer && say -o /tmp/clip.aiff Zenith && /tmp/npplayer /tmp/clip.aiff 60 &`.
+
 ## Conventions
 
 - **Code style.** Small types, `@MainActor` for UI and providers, `nonisolated` pure helpers. Comments explain *why*, and cost notes sit at the top of providers ("one wakeup a second while visible").
@@ -162,4 +182,5 @@ The island is hidden from screen capture, so screenshots need `-ZenithAllowCaptu
 - File drags: the stage is in the SkyLight space, so drops need the catcher window, and Dock or full-screen drags need the drop strip. `DragWatcher` polls only while a mouse button is held.
 - Synthetic drags (scripted mouse) release early; test drags by hand.
 - `CATextLayer` text frames need the measured width plus 1 pt, or the text truncates.
+- Measure idle CPU only on an untouched Mac. Any keyboard or mouse use shows up as dormant CPU (global monitors, hover).
 - `xcodebuild` sometimes prints `error: the following command failed with exit code 0 but produced no further output`. That is noise from the App Intents metadata step.
