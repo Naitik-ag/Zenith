@@ -1,19 +1,21 @@
 // Renders Zenith's app icon (1024 px master) with Core Graphics, then writes every size the
 // asset catalog needs. Run: swift Tools/icon/make_icon.swift App/Assets.xcassets/AppIcon.appiconset
 //
-// The mark: a night sky at the top of a dark squircle, the island (a black pill with the camera
-// and a live amber activity in its ear) at the zenith, and the glow of a sun rising beneath it.
+// Shipped mark (glow): the notch hanging from the top edge of a dark tile, spilling warm light.
+// The other styles were the candidates it was chosen from (sunrise, arc, panel).
 import AppKit
 import CoreGraphics
 
+// Usage: make_icon.swift <appiconset dir> [sunrise|glow|arc|panel]   (default: glow, the shipped style)
 let out = CommandLine.arguments.dropFirst().first ?? "AppIcon.appiconset"
+let style = CommandLine.arguments.dropFirst(2).first ?? "glow"
 try? FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
 
 func squircle(_ r: CGRect, radius: CGFloat) -> CGPath {
     CGPath(roundedRect: r, cornerWidth: radius, cornerHeight: radius, transform: nil)
 }
 
-func master() -> CGImage {
+func sunrise() -> CGImage {
     let S: CGFloat = 1024
     let cs = CGColorSpace(name: CGColorSpace.displayP3)!
     let ctx = CGContext(data: nil, width: Int(S), height: Int(S), bitsPerComponent: 8, bytesPerRow: 0, space: cs,
@@ -101,6 +103,133 @@ func master() -> CGImage {
     return ctx.makeImage()!
 }
 
+// MARK: - Alternatives
+
+let cs = CGColorSpace(name: CGColorSpace.displayP3)!
+func p3(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> CGColor { CGColor(colorSpace: cs, components: [r, g, b, a])! }
+let body = CGRect(x: 100, y: 100, width: 824, height: 824)
+
+/// Canvas with the drop-shadowed squircle filled by `fill`, clipped for `draw`.
+func canvas(fill: (CGContext) -> Void, draw: (CGContext) -> Void) -> CGImage {
+    let ctx = CGContext(data: nil, width: 1024, height: 1024, bitsPerComponent: 8, bytesPerRow: 0, space: cs,
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    let shape = squircle(body, radius: 185)
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: -12), blur: 28, color: CGColor(gray: 0, alpha: 0.45))
+    ctx.addPath(shape); ctx.setFillColor(CGColor(gray: 0.05, alpha: 1)); ctx.fillPath()
+    ctx.restoreGState()
+    ctx.saveGState()
+    ctx.addPath(shape); ctx.clip()
+    fill(ctx)
+    draw(ctx)
+    ctx.restoreGState()
+    ctx.addPath(squircle(body.insetBy(dx: 1.5, dy: 1.5), radius: 184))
+    ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.10)); ctx.setLineWidth(3); ctx.strokePath()
+    return ctx.makeImage()!
+}
+
+func gradient(_ colors: [CGColor], _ locs: [CGFloat]) -> CGGradient { CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: locs)! }
+
+/// An island hanging from the top edge like the notch (square top, round bottom).
+func notchPath(_ r: CGRect, radius: CGFloat) -> CGPath {
+    let p = CGMutablePath()
+    p.move(to: CGPoint(x: r.minX, y: r.maxY))
+    p.addLine(to: CGPoint(x: r.minX, y: r.minY + radius))
+    p.addArc(tangent1End: CGPoint(x: r.minX, y: r.minY), tangent2End: CGPoint(x: r.minX + radius, y: r.minY), radius: radius)
+    p.addLine(to: CGPoint(x: r.maxX - radius, y: r.minY))
+    p.addArc(tangent1End: CGPoint(x: r.maxX, y: r.minY), tangent2End: CGPoint(x: r.maxX, y: r.minY + radius), radius: radius)
+    p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
+    p.closeSubpath()
+    return p
+}
+
+/// B · Glow: a black island at the top edge spilling warm light down a dark tile.
+func glow() -> CGImage {
+    canvas(fill: { ctx in
+        ctx.drawLinearGradient(gradient([p3(0.10, 0.10, 0.12), p3(0.03, 0.03, 0.04)], [0, 1]),
+                               start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 100), options: [])
+    }, draw: { ctx in
+        let c = CGPoint(x: 512, y: 760)
+        for (dx, col, r) in [(-150.0, p3(1.0, 0.45, 0.15, 0.85), 420.0), (0, p3(1.0, 0.25, 0.45, 0.8), 470), (160, p3(0.45, 0.3, 1.0, 0.85), 430)] {
+            let g = gradient([col, col.copy(alpha: 0)!], [0, 1])
+            let cc = CGPoint(x: c.x + dx, y: c.y)
+            ctx.drawRadialGradient(g, startCenter: cc, startRadius: 0, endCenter: cc, endRadius: r, options: [])
+        }
+        let island = CGRect(x: 512 - 250, y: 690, width: 500, height: 240)
+        ctx.saveGState()
+        ctx.setShadow(offset: .zero, blur: 40, color: p3(1, 0.5, 0.4, 0.6))
+        ctx.addPath(notchPath(island, radius: 70)); ctx.setFillColor(CGColor(gray: 0, alpha: 1)); ctx.fillPath()
+        ctx.restoreGState()
+        ctx.setFillColor(p3(0.10, 0.11, 0.16)); ctx.fillEllipse(in: CGRect(x: 512 - 18, y: 770, width: 36, height: 36))
+    })
+}
+
+/// C · Zenith: the sun's path arcing over a night sky, peaking inside the island.
+func arc() -> CGImage {
+    canvas(fill: { ctx in
+        ctx.drawLinearGradient(gradient([p3(0.10, 0.12, 0.30), p3(0.04, 0.04, 0.10)], [0, 1]),
+                               start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 100), options: [])
+    }, draw: { ctx in
+        // Sun path: a thin glowing arc from the lower corners to the top.
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: 150, y: 200))
+        path.addQuadCurve(to: CGPoint(x: 874, y: 200), control: CGPoint(x: 512, y: 1200))
+        ctx.saveGState()
+        ctx.setShadow(offset: .zero, blur: 24, color: p3(1, 0.6, 0.3, 0.9))
+        ctx.addPath(path); ctx.setStrokeColor(p3(1, 0.72, 0.4, 0.9)); ctx.setLineWidth(10); ctx.setLineCap(.round)
+        ctx.setLineDash(phase: 0, lengths: [2, 34]); ctx.strokePath()
+        ctx.restoreGState()
+        let island = CGRect(x: 512 - 170, y: 650, width: 340, height: 120)
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: -8), blur: 30, color: CGColor(gray: 0, alpha: 0.7))
+        ctx.addPath(CGPath(roundedRect: island, cornerWidth: 60, cornerHeight: 60, transform: nil)); ctx.setFillColor(CGColor(gray: 0, alpha: 1)); ctx.fillPath()
+        ctx.restoreGState()
+        // The sun at its zenith, in the island's ear.
+        let sc = CGPoint(x: 512 + 95, y: 710)
+        ctx.drawRadialGradient(gradient([p3(1, 0.8, 0.45, 0.9), p3(1, 0.5, 0.2, 0)], [0, 1]), startCenter: sc, startRadius: 0, endCenter: sc, endRadius: 90, options: [])
+        ctx.drawRadialGradient(gradient([p3(1, 0.95, 0.75), p3(1, 0.62, 0.25)], [0, 1]), startCenter: sc, startRadius: 0, endCenter: sc, endRadius: 34, options: [])
+        ctx.setFillColor(p3(0.10, 0.11, 0.18)); ctx.fillEllipse(in: CGRect(x: 512 - 95 - 18, y: 692, width: 36, height: 36))
+        for (x, y, r, a) in [(250.0, 520.0, 4.0, 0.6), (780, 560, 3, 0.5), (360, 380, 3, 0.4), (680, 360, 2.5, 0.4), (520, 470, 2, 0.3)] {
+            ctx.setFillColor(CGColor(gray: 1, alpha: a)); ctx.fillEllipse(in: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r))
+        }
+    })
+}
+
+/// D · Panel: the open island on a bright tile: album art, a title, live bars and a scrubber.
+func panel() -> CGImage {
+    canvas(fill: { ctx in
+        ctx.drawLinearGradient(gradient([p3(0.98, 0.98, 1.0), p3(0.80, 0.82, 0.88)], [0, 1]),
+                               start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 100), options: [])
+    }, draw: { ctx in
+        let panel = CGRect(x: 512 - 330, y: 400, width: 660, height: 524)
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: -18), blur: 40, color: CGColor(gray: 0, alpha: 0.35))
+        ctx.addPath(notchPath(panel, radius: 110)); ctx.setFillColor(CGColor(gray: 0, alpha: 1)); ctx.fillPath()
+        ctx.restoreGState()
+        // Album art.
+        let art = CGRect(x: 232, y: 600, width: 200, height: 200)
+        ctx.saveGState()
+        ctx.addPath(CGPath(roundedRect: art, cornerWidth: 36, cornerHeight: 36, transform: nil)); ctx.clip()
+        ctx.drawLinearGradient(gradient([p3(1, 0.42, 0.3), p3(0.85, 0.2, 0.6), p3(0.35, 0.25, 0.95)], [0, 0.5, 1]),
+                               start: CGPoint(x: art.minX, y: art.maxY), end: CGPoint(x: art.maxX, y: art.minY), options: [])
+        ctx.restoreGState()
+        // Title and artist lines.
+        ctx.setFillColor(CGColor(gray: 1, alpha: 0.92)); ctx.fill(CGRect(x: 470, y: 745, width: 200, height: 26).insetBy(dx: 0, dy: 0))
+        ctx.setFillColor(CGColor(gray: 1, alpha: 0.45)); ctx.fill(CGRect(x: 470, y: 700, width: 140, height: 20))
+        // Bars.
+        ctx.setStrokeColor(p3(1, 0.45, 0.35)); ctx.setLineWidth(16); ctx.setLineCap(.round)
+        for (i, h) in [40.0, 76.0, 52.0].enumerated() {
+            let x = 735 + CGFloat(i) * 30
+            ctx.move(to: CGPoint(x: x, y: 760 - h / 2)); ctx.addLine(to: CGPoint(x: x, y: 760 + h / 2))
+        }
+        ctx.strokePath()
+        // Scrubber.
+        ctx.setLineWidth(14)
+        ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.25)); ctx.move(to: CGPoint(x: 232, y: 520)); ctx.addLine(to: CGPoint(x: 792, y: 520)); ctx.strokePath()
+        ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.95)); ctx.move(to: CGPoint(x: 232, y: 520)); ctx.addLine(to: CGPoint(x: 520, y: 520)); ctx.strokePath()
+    })
+}
+
 func write(_ img: CGImage, px: Int, name: String) {
     let rep = NSBitmapImageRep(cgImage: img)
     let small = NSImage(size: NSSize(width: px, height: px))
@@ -115,7 +244,12 @@ func write(_ img: CGImage, px: Int, name: String) {
     try! target.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(out)/\(name)"))
 }
 
-let img = master()
+let img: CGImage = switch style {
+case "sunrise": sunrise()
+case "arc": arc()
+case "panel": panel()
+default: glow()
+}
 var images: [String] = []
 for pt in [16, 32, 128, 256, 512] {
     for scale in [1, 2] {

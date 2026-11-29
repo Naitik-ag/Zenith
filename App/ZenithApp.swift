@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let coordinator = IslandCoordinator()
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
+    private let welcome = WelcomeController()
     private lazy var demo = DemoActivities(coordinator: coordinator)
     private lazy var pulse = PulseController(coordinator: coordinator, prefs: coordinator.preferences)
     #if DEBUG
@@ -31,6 +32,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let defaults = UserDefaults.standard
+        // One island at a time. A copy just opened from the disk image replaces the running one
+        // (the person is installing or updating); any other second launch steps aside.
+        if !Installer.otherInstances.isEmpty {
+            if Installer.shouldOfferMove {
+                Task { await Installer.quitOtherInstances() }
+            } else {
+                Installer.otherInstances.first?.activate()
+                NSApp.terminate(nil)
+                return
+            }
+        }
         coordinator.menuProvider = { [weak self] in self?.makeMenu() ?? NSMenu() }
         coordinator.onOpenSettings = { [weak self] in self?.showSettings() }
         coordinator.onActivityAction = { [weak self] id in self?.pulse.performAction(for: id) }
@@ -47,6 +59,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         coordinator.setAllowsCapture(defaults.bool(forKey: "ZenithAllowCapture"))
         installStatusItem()
         observeMenuBarIcon()
+        welcome.accessibilityGranted = { AXIsProcessTrusted() }
+        welcome.requestAccessibility = { [pulse] in pulse.requestAccessibility() }
+        welcome.onAccessibilityGranted = { [coordinator] in coordinator.preferences.replaceSystemHUDs = true }
+        welcome.onFinish = { [coordinator] in
+            // The island answers from the notch the window just flew into.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(300))
+                coordinator.peek(Activity(id: "welcome", priority: .hud, title: "Zenith", subtitle: "Ready",
+                                          symbol: "sparkles", tint: .orange), duration: .milliseconds(2600))
+            }
+        }
+        if defaults.bool(forKey: "ZenithMoved"), defaults.bool(forKey: WelcomeController.shownKey) {
+            // An update moved into place: confirm it, since no welcome follows.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                coordinator.peek(Activity(id: "welcome.moved", priority: .hud, title: "Zenith", subtitle: "Moved to Applications",
+                                          symbol: "checkmark.circle.fill", tint: .green), duration: .milliseconds(2600))
+            }
+        }
+        welcome.showIfNeeded()
         #if DEBUG
         overlay = DebugOverlay(coordinator: coordinator)
         if defaults.bool(forKey: "ZenithDebugOverlay") { overlay?.toggle() }

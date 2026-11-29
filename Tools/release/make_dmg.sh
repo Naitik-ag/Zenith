@@ -78,11 +78,15 @@ if (( ! SKIP_NOTARIZE )); then
 fi
 
 echo "▸ Making the disk image"
-STAGE=$(mktemp -d)
-ditto "$APP" "$STAGE/Zenith.app"
-ln -s /Applications "$STAGE/Applications"
-hdiutil create -quiet -volname "Zenith $VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDZO -imagekey zlib-level=9 -ov "$DMG"
-rm -rf "$STAGE"
+VENV=build/tools/venv
+if [[ ! -x $VENV/bin/dmgbuild ]]; then
+  # dmgbuild writes Finder's window layout (background, icon positions) without scripting Finder.
+  python3 -m venv $VENV && $VENV/bin/pip install -q dmgbuild==2.0.0
+fi
+swift Tools/release/dmg_background.swift "$OUT" >/dev/null
+tiffutil -cathidpicheck "$OUT/background.png" "$OUT/background@2x.png" -out "$OUT/background.tiff" >/dev/null 2>&1
+$VENV/bin/dmgbuild -s Tools/release/dmg_settings.py -D app="$APP" -D bg="$OUT/background.tiff" "Zenith $VERSION" "$DMG" >/dev/null
+rm -f "$OUT"/background*.png "$OUT/background.tiff"
 
 if [[ -n "$IDENTITY" ]]; then
   codesign --sign "$IDENTITY" --timestamp "$DMG"

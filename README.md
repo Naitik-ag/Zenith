@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/icon.png" width="128" alt="Zenith's icon: a black notch spilling warm light"></p>
+
 # Zenith
 
 **A Dynamic Island for the Mac notch.** Free, open source, native, and built to cost nothing while it sits there.
@@ -19,9 +21,11 @@ with AppKit and Core Animation. There's no Electron, no web view, and no telemet
 
 ## Install
 
-1. Download `Zenith-<version>.dmg` from the [latest release](https://github.com/Redfox-OSS/Zenith/releases/latest).
-2. Open it and drag **Zenith** into **Applications**.
-3. Open Zenith from Applications. The first time, macOS blocks it (see below). After that, Zenith lives in the notch and the menu bar (the capsule icon); there's no Dock icon.
+1. Download `Zenith-<version>.dmg` from the [latest release](https://github.com/Redfox-OSS/Zenith/releases/latest) and open it.
+2. Drag **Zenith** onto **Applications**, as the arrow in the window shows, and open it from Applications.
+   - Or just double-click Zenith in the disk image. It offers to **move itself to Applications**, ejects the disk image and reopens from there.
+3. The first time, macOS blocks it once (see below).
+4. A welcome window shows how to open the island and turns on **Open at Login**. After that, Zenith lives in the notch and the menu bar (the capsule icon); there's no Dock icon.
 
 Zenith needs a MacBook with a notch for the full effect. On other Macs it draws a small island in the middle of the menu bar.
 Requires macOS 15 Sequoia or later. Each release lists the SHA-256 of its disk image.
@@ -40,7 +44,9 @@ Or do the same from Terminal:
 xattr -dr com.apple.quarantine /Applications/Zenith.app
 ```
 
-Updates are signed with the same certificate, so after an update you only repeat this step. Permissions you've already given, such as Accessibility, stay.
+Every release is signed with the same certificate, so after an update you only repeat this step. Permissions you've already given, such as Accessibility, stay.
+
+To uninstall, quit Zenith from its menu and move it from Applications to the Trash.
 
 ## Features
 
@@ -53,7 +59,8 @@ Updates are signed with the same certificate, so after an update you only repeat
   - The island swells the instant the pointer arrives.
   - Content springs in from the notch.
   - Every motion can be interrupted halfway.
-- **Trackpad gestures:** pull down to open, swipe up to close, and swipe sideways to switch between activities.
+- **Pages:** with music playing you can still check the calendar or a timer. Swipe sideways in the open island to move between live activities and the calendar.
+- **Trackpad gestures:** pull down to open, swipe up to close.
 - **Several activities at once.** A priority arbiter picks what owns the island; up to two more show as side bubbles.
 - **Four styles:** solid Black (the default, indistinguishable from the notch), Frosted, Glass and a progressive Blur.
 - **Stays out of the way:**
@@ -71,7 +78,8 @@ Updates are signed with the same certificate, so after an update you only repeat
 - **Calendar** (opt-in): a countdown before each event, a Join button for video calls, and today's events beside a month view when nothing is playing.
 - **Camera and microphone in use.**
 - **AirPods, earbuds and wired earphones** connecting, each with its own picture, and battery levels where the device reports them.
-- **Timers and Pomodoro** from the menu bar or the island's right-click menu, and **download progress** from Safari, Chrome and other browsers.
+- **Timers and Pomodoro** from the menu bar or the island's right-click menu. Pomodoro has Classic, Deep Work and Sprint presets, or your own focus, break and round lengths.
+- **Download progress** from Safari, Chrome and other browsers.
 - **When nothing is live**, the closed island can show the battery, the time or the date.
 
 **Your own live activities**
@@ -83,7 +91,8 @@ Updates are signed with the same certificate, so after an update you only repeat
 - **Claude Code:** one click in Settings › Integrations installs hooks that show each session in the island: working (with time elapsed and what it's doing), **Needs you** when it asks for permission, and **Done** when it finishes.
 
 **File tray**
-- Drag files toward the notch and the island opens a drop zone. Drop them to keep them for later.
+- Drag files toward the notch and the island opens a drop zone, even over full-screen apps and from the Dock. Drop them to keep them for later.
+- Open the tray any time with the tray button beside the time in the open island.
 - Drag them back out into any app, or open, reveal, copy or AirDrop them from the tray.
 - Files are kept as bookmarks, never copied, so the tray takes no disk space and follows files you move.
 
@@ -174,14 +183,14 @@ lines and takes commands back, and it exits when Zenith does. See [ADR 0002](doc
 | M0 · Spike | Notch geometry, morph engine chosen with Instruments data | ✅ |
 | M1 · Surface | State machine, hover/click/keyboard/trackpad, multi-display, Settings | ✅ |
 | M2 · Pulse | Now Playing, system HUDs, battery, devices, camera/mic | ✅ |
-| M3 · Shelf | File tray with drag-to-notch, quick actions, clipboard history | |
+| M3 · Shelf | File tray with drag-to-notch, quick actions · clipboard history next | ◐ |
 | M4 · Today | Calendar, timers, Keep Awake, downloads | ✅ |
 | M5 · Open | Activity API: CLI, socket, Claude Code hooks · URL scheme, MCP server, Codex next | ◐ |
-| M6 · 1.0 | Lock Screen widgets, onboarding, notarized DMG, Homebrew | |
+| M6 · 1.0 | Onboarding and move-to-Applications · Lock Screen widgets, automatic updates, Homebrew | ◐ |
 
-Release DMGs are built by [`Tools/release/make_dmg.sh`](Tools/release/make_dmg.sh): Developer ID signing, notarization and stapling for both the app and the disk image.
+Release DMGs are built by [`Tools/release/make_dmg.sh`](Tools/release/make_dmg.sh). It lays out the disk image window, and signs with a stable certificate so permissions survive updates. Given a Developer ID, it also notarizes and staples the app and the disk image.
 
-The full plan, including a feature-by-feature comparison with Alcove, is in [`PLAN.md`](PLAN.md).
+The full plan is in [`PLAN.md`](PLAN.md).
 
 ## Contributing
 
