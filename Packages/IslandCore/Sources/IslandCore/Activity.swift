@@ -2,7 +2,10 @@ import CoreGraphics
 import Foundation
 
 /// Priority classes from PLAN.md §6.2: critical alert > HUD > call > timer-ending > media > ambient.
+/// `idle` is below everything: it owns the island only when nothing else is live, and never
+/// becomes a side bubble.
 public enum ActivityPriority: Int, Sendable, Comparable, CaseIterable, Codable {
+    case idle = -1
     case ambient = 0, media, timerEnding, call, hud, critical
 
     public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
@@ -70,6 +73,7 @@ public struct ActivityTint: Sendable, Equatable, Hashable, Codable {
     public static let orange = ActivityTint(red: 1.00, green: 0.62, blue: 0.04)  // systemOrange (dark)
     public static let red = ActivityTint(red: 1.00, green: 0.27, blue: 0.23)     // systemRed (dark)
     public static let yellow = ActivityTint(red: 1.00, green: 0.84, blue: 0.04)  // systemYellow (dark)
+    public static let sky = ActivityTint(red: 0.25, green: 0.62, blue: 1.00)     // systemBlue, lifted for 4.5:1 on black
 
     /// "#RRGGBB" (how a custom accent is stored).
     public var hex: String {
@@ -346,6 +350,8 @@ public protocol ActivitySink: AnyObject {
 public struct ArbiterResult: Sendable, Equatable {
     /// Owns the island (compact ears).
     public var primary: Activity?
+    /// The primary activity unless it's only the idle filler (the open panel shows Home instead).
+    public var livePrimary: Activity? { primary?.priority == .idle ? nil : primary }
     /// Up to `maxBubbles` secondary activities shown as side bubbles.
     public var bubbles: [Activity]
     /// Everything else, in order; they move up as others end.
@@ -377,7 +383,12 @@ public enum ActivityArbiter {
             guard let at = dismissed[a.id] else { return true }
             return a.updatedAt > at || a.priority == .critical
         }
-        let ordered = order(visible, pinned: pinned, focused: focused)
+        // Idle activities fill an otherwise empty island; they never queue behind live ones.
+        let live = visible.filter { $0.priority != .idle }
+        if live.isEmpty, let idle = order(visible, pinned: [], focused: nil).first {
+            return ArbiterResult(primary: idle, bubbles: [], waiting: [])
+        }
+        let ordered = order(live, pinned: pinned, focused: focused)
         guard let first = ordered.first else { return .empty }
         let rest = Array(ordered.dropFirst())
         return ArbiterResult(primary: first, bubbles: Array(rest.prefix(maxBubbles)), waiting: Array(rest.dropFirst(maxBubbles)))
@@ -410,6 +421,7 @@ public enum ActivityArbiter {
         forward: Bool
     ) -> String? {
         let visible = activities.filter { a in
+            guard a.priority != .idle else { return false }
             guard let at = dismissed[a.id] else { return true }
             return a.updatedAt > at || a.priority == .critical
         }

@@ -1,3 +1,4 @@
+import ActivityAPI
 import AppKit
 import IslandCore
 import IslandRender
@@ -22,12 +23,26 @@ final class PulseController {
     }()
     private lazy var privacy = PrivacyIndicatorProvider(sink: coordinator)
     private lazy var bluetooth = BluetoothDeviceProvider(sink: coordinator)
+    private lazy var wired = WiredAudioProvider(sink: coordinator)
     private lazy var keepAwake: KeepAwakeProvider = {
         let k = KeepAwakeProvider(sink: coordinator)
         k.keepsDisplayOn = { [prefs] in prefs.keepAwakeDisplay }
         return k
     }()
     private let chime = HourlyChime()
+    private lazy var timers: TimerProvider = {
+        let t = TimerProvider(sink: coordinator)
+        t.playsSounds = { [prefs] in prefs.timerSounds }
+        return t
+    }()
+    private lazy var downloads = DownloadsProvider(sink: coordinator)
+    private lazy var api: ActivityServer = {
+        let s = ActivityServer(sink: coordinator)
+        s.claude.playsSound = { [prefs] in prefs.claudeDoneSound }
+        return s
+    }()
+    var apiRunning: Bool { api.isRunning }
+    private lazy var idle = IdleActivityProvider(sink: coordinator)
     private lazy var focus = FocusProvider(sink: coordinator)
     private lazy var weather: WeatherProvider = {
         let w = WeatherProvider()
@@ -81,6 +96,7 @@ final class PulseController {
             case .shuffle: self.nowPlaying.send(.shuffle)
             case .cycleRepeat: self.nowPlaying.send(.cycleRepeat)
             case .skip(let seconds): self.nowPlaying.send(.skip(seconds: seconds))
+            case .setVolume(let v): self.setOutputVolume(v)
             }
         }
         nowPlaying.onPlayingChanged = { [weak self] playing in
@@ -181,16 +197,36 @@ final class PulseController {
     /// The panel opened: refresh state that's read on demand (Spotify's shuffle/repeat).
     func panelOpened() {
         nowPlaying.refreshScriptedModes()
+        refreshVolume()
         if prefs.weatherEnabled { weather.refreshIfStale() }
     }
     private var lastWeatherPlace: WeatherRules.Place?
+
+    private let systemVolume = SystemVolume()
+
+    /// Read the default output's level for the player's slider (outputs switch, so never cached).
+    private func refreshVolume() {
+        guard prefs.playerVolumeSlider else { return }
+        let v = systemVolume
+        coordinator.setVolume(v.volume.map { OutputVolume(value: $0, muted: v.isMuted, settable: v.canSetVolume) })
+    }
+
+    /// The slider moved: set the level (and unmute), then reflect what the device actually took.
+    private func setOutputVolume(_ value: Double) {
+        let v = systemVolume
+        guard v.canSetVolume else { return }
+        if v.isMuted, value > 0 { v.isMuted = false }
+        v.volume = value
+        if value <= 0 { v.isMuted = true }
+        refreshVolume()
+    }
 
     /// The media panel's output button: a menu of speakers, headphones and AirPlay devices.
     private func showOutputMenu() {
         let menu = NSMenu()
         let current = AudioOutputs.defaultOutput
         for d in AudioOutputs.devices() {
-            let item = ClosureMenuItem(d.name) { AudioOutputs.setDefaultOutput(d.id) }
+            let item = ClosureMenuItem(d.name) { [weak self] in AudioOutputs.setDefaultOutput(d.id); self?.refreshVolume() }
             item.image = NSImage(systemSymbolName: d.symbol, accessibilityDescription: nil)
             item.state = d.id == current ? .on : .off
             menu.addItem(item)
@@ -222,7 +258,11 @@ final class PulseController {
             _ = prefs.batteryEnabled
             _ = prefs.privacyIndicatorEnabled
             _ = prefs.bluetoothDevicesEnabled
+            _ = prefs.wiredDevicesEnabled
             _ = prefs.hourlyChime
+            _ = prefs.idleActivity
+            _ = prefs.downloadsEnabled
+            _ = prefs.activityAPIEnabled
             _ = prefs.focusEnabled
             _ = prefs.weatherEnabled
             _ = prefs.weatherPlace
@@ -251,7 +291,11 @@ final class PulseController {
         toggle("battery", prefs.batteryEnabled, on: battery.start, off: battery.stop)
         toggle("privacy", prefs.privacyIndicatorEnabled, on: privacy.start, off: privacy.stop)
         toggle("bluetooth", prefs.bluetoothDevicesEnabled, on: bluetooth.start, off: bluetooth.stop)
+        toggle("wired", prefs.wiredDevicesEnabled, on: wired.start, off: wired.stop)
         toggle("chime", prefs.hourlyChime, on: chime.start, off: chime.stop)
+        idle.set(prefs.idleActivity)
+        toggle("downloads", prefs.downloadsEnabled, on: downloads.start, off: downloads.stop)
+        toggle("api", prefs.activityAPIEnabled, on: api.start, off: api.stop)
         toggle("focus", prefs.focusEnabled, on: focus.start, off: focus.stop)
         // Restarted when the place changes, so a new city fetches at once.
         let place = weatherPlace
@@ -292,10 +336,47 @@ final class PulseController {
     /// An activity card's button was pressed.
     func performAction(for activityID: String) {
         if activityID == KeepAwakeProvider.activityID { keepAwake.stop() }
+        timers.performAction(activityID)
     }
 
     /// Debug/screenshot aid (`-ZenithKeepAwake <minutes>`, 0 = until turned off).
     func startKeepAwake(minutes: Int) { keepAwake.start(for: minutes > 0 ? .seconds(minutes * 60) : nil) }
+
+    /// Timer and Pomodoro submenus (menu bar and the island's right-click menu).
+    func timerMenuItems() -> [NSMenuItem] {
+        let t = timers
+        let timerMenu = NSMenu()
+        if t.isTimerRunning {
+            timerMenu.addItem(ClosureMenuItem(t.isTimerPaused ? "Resume" : "Pause") { t.pauseOrResumeTimer() })
+            timerMenu.addItem(ClosureMenuItem("Stop") { t.stopTimer() })
+            timerMenu.addItem(.separator())
+        }
+        for m in [1, 3, 5, 10, 15, 25, 30, 45, 60] {
+            timerMenu.addItem(ClosureMenuItem(m == 60 ? "1 Hour" : "\(m) Minute\(m == 1 ? "" : "s")") { t.startTimer(minutes: m) })
+        }
+        let timer = NSMenuItem(title: "Timer", action: nil, keyEquivalent: "")
+        timer.image = NSImage(systemSymbolName: "timer", accessibilityDescription: nil)
+        timer.state = t.isTimerRunning ? .on : .off
+        timer.submenu = timerMenu
+
+        let pomoMenu = NSMenu()
+        if let phase = t.phase {
+            pomoMenu.addItem(NSMenuItem.sectionHeader(title: "\(phase.title) · \(phase.subtitle)"))
+            pomoMenu.addItem(ClosureMenuItem(phase.isBreak ? "Skip Break" : "Skip to Break") { t.skipPhase() })
+            pomoMenu.addItem(ClosureMenuItem("Stop") { t.stopPomodoro() })
+        } else {
+            pomoMenu.addItem(ClosureMenuItem("Start 25-Minute Focus") { t.startPomodoro() })
+        }
+        let pomo = NSMenuItem(title: "Pomodoro", action: nil, keyEquivalent: "")
+        pomo.image = NSImage(systemSymbolName: "brain.head.profile", accessibilityDescription: nil)
+        pomo.state = t.phase != nil ? .on : .off
+        pomo.submenu = pomoMenu
+        return [timer, pomo]
+    }
+
+    /// Debug/screenshot aid.
+    func startTimer(minutes: Int) { timers.startTimer(minutes: minutes) }
+    func startPomodoro() { timers.startPomodoro() }
 
     /// Keep Awake submenu (menu bar and the island's right-click menu).
     func keepAwakeMenuItem() -> NSMenuItem {
@@ -322,6 +403,10 @@ final class PulseController {
     }
 
     func stopAll() {
+        idle.stop()
+        timers.stopAll()
+        downloads.stop()
+        api.stop()
         keepAwake.stop()
         chime.stop()
         calendar.stop()
@@ -331,5 +416,6 @@ final class PulseController {
         battery.stop()
         privacy.stop()
         bluetooth.stop()
+        wired.stop()
     }
 }

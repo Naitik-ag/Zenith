@@ -51,8 +51,8 @@ public final class BluetoothDeviceProvider: NSObject {
         let name = (device.name ?? "Headphones").replacing(/^.+?['’]s\s+/, with: "")
         let battery = Self.battery(of: device)
         let detail = connected ? (battery.text ?? "Connected") : "Disconnected"
-        sink?.peek(Activity(id: "bluetooth.\(device.addressString ?? name)", priority: .hud, title: name, subtitle: detail,
-                            symbol: Self.symbol(for: name), progress: connected ? battery.lowest.map { Double($0) / 100 } : nil,
+        sink?.peek(Activity(id: DeviceArt.idPrefix + "bt.\(device.addressString ?? name)", priority: .hud, title: name, subtitle: detail,
+                            symbol: DeviceArt.symbol(name: name), progress: connected ? battery.lowest.map { Double($0) / 100 } : nil,
                             tint: connected ? (battery.lowest.map { $0 <= 20 } == true ? .red : .green) : nil),
                    duration: .milliseconds(connected ? 2800 : 1600))
     }
@@ -70,15 +70,6 @@ public final class BluetoothDeviceProvider: NSObject {
         }
         let left = pct("batteryPercentLeft"), right = pct("batteryPercentRight"), single = pct("batteryPercentSingle")
         return BatteryText.make(left: left, right: right, case: pct("batteryPercentCase"), single: single)
-    }
-
-    nonisolated static func symbol(for name: String) -> String {
-        let n = name.lowercased()
-        if n.contains("airpods max") { return "airpodsmax" }
-        if n.contains("airpods pro") { return "airpodspro" }
-        if n.contains("airpods") { return "airpods" }
-        if n.contains("beats") { return "beats.headphones" }
-        return "headphones"
     }
 }
 

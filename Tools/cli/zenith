@@ -1,0 +1,44 @@
+#!/bin/sh
+# zenith: put your own live activities in the island (Zenith's Activity API, ADR 0013).
+#
+#   zenith show build "Building" --subtitle Zenith --trailing 42% --progress 0.42 --symbol hammer --tint "#FF9F0A" --ttl 600
+#   zenith peek deploy "Deployed" --trailing Done
+#   zenith end build
+#   zenith send '{"op":"upsert","id":"x","title":"Raw JSON"}'
+#
+# Needs Zenith running with Settings › Activity API turned on. Messages go over a Unix socket
+# that only your user can open; nothing leaves the Mac.
+set -e
+SOCK="$HOME/Library/Application Support/Zenith/zenith.sock"
+
+esc() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr -d '\n\r'; }
+
+send() {
+  [ -S "$SOCK" ] || { echo "zenith: Zenith isn't listening (turn on Settings › Activity API)" >&2; exit 1; }
+  printf '%s\n' "$1" | nc -U "$SOCK" >/dev/null 2>&1 || true
+}
+
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+
+cmd="$1"; [ -n "$cmd" ] || usage 1; shift
+case "$cmd" in
+  -h|--help|help) usage 0 ;;
+  send) send "$1"; exit 0 ;;
+  end) [ -n "$1" ] || usage 1; send "{\"op\":\"end\",\"id\":\"$(esc "$1")\"}"; exit 0 ;;
+  show|peek) ;;
+  *) usage 1 ;;
+esac
+
+[ $# -ge 2 ] || usage 1
+op=$([ "$cmd" = show ] && echo upsert || echo peek)
+json="{\"op\":\"$op\",\"id\":\"$(esc "$1")\",\"title\":\"$(esc "$2")\""
+shift 2
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --subtitle|--symbol|--trailing|--tint|--priority) json="$json,\"${1#--}\":\"$(esc "$2")\"" ;;
+    --progress|--ttl|--seconds) json="$json,\"${1#--}\":$(printf '%s' "$2" | tr -cd '0-9.')" ;;
+    *) echo "zenith: unknown option $1" >&2; exit 1 ;;
+  esac
+  shift 2
+done
+send "$json}"

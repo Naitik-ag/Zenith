@@ -1,5 +1,6 @@
 import CoreAudio
 import Foundation
+import IslandCore
 
 /// Output devices (speakers, headphones, AirPlay, displays) and the default one, via CoreAudio.
 /// Backs the output picker in the media panel. Public API, no permission.
@@ -13,7 +14,7 @@ public enum AudioOutputs {
         public var symbol: String {
             switch transport {
             case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE:
-                name.localizedCaseInsensitiveContains("airpods") ? "airpods" : "headphones"
+                DeviceArt.symbol(name: name)
             case kAudioDeviceTransportTypeAirPlay: "airplay.audio"
             case kAudioDeviceTransportTypeHDMI, kAudioDeviceTransportTypeDisplayPort: "tv"
             case kAudioDeviceTransportTypeUSB: "hifispeaker"

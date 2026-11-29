@@ -36,6 +36,7 @@ public final class ScreenIsland {
     let ears: SensorPanel
     let stage: StagePanel
     let surface: IslandSurfaceView
+    private let material = NSVisualEffectView()
     let content: ContentHost
 
     private var hoverTask: Task<Void, Never>?
@@ -74,6 +75,17 @@ public final class ScreenIsland {
 
         stage.stageView.contains = { [weak self] p in self?.stageContains(p) ?? false }
         stage.stageView.addSubview(surface)
+        // The blur behind Frosted/Glass/Blur: hidden (and free) except while the panel is open.
+        material.frame = surface.frame
+        material.autoresizingMask = [.width, .height]
+        material.material = .hudWindow
+        material.blendingMode = .behindWindow
+        material.state = .active
+        material.appearance = NSAppearance(named: .darkAqua)
+        material.wantsLayer = true
+        material.layer?.mask = surface.materialMask
+        material.isHidden = true
+        stage.stageView.addSubview(material, positioned: .below, relativeTo: surface)
         setFullScreenBehavior(preferences.showInFullScreen)
         content.model.onOpenSettings = { [weak self] in
             guard let self else { return }
@@ -207,6 +219,24 @@ public final class ScreenIsland {
         content.resize(to: surface.spec(for: .expanded), token: speed(MotionTokens.islandExpand), reduceMotion: reduce)
     }
 
+    /// Frosted/Glass/Blur: the blur shows while the panel is open, and hides once it has closed
+    /// (the tint fades back to black first, so nothing flashes).
+    public func updateMaterial(open: Bool, animated: Bool) {
+        let style = delegate?.preferences.islandMaterial ?? .black
+        let on = surface.setMaterial(style, open: open, animated: animated)
+        materialHideTask?.cancel()
+        if on {
+            material.isHidden = false
+        } else if !material.isHidden {
+            materialHideTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(animated ? 200 : 0))
+                guard !Task.isCancelled else { return }
+                self?.material.isHidden = true
+            }
+        }
+    }
+    private var materialHideTask: Task<Void, Never>?
+
     /// A level HUD while the panel is open: a slim row inside the panel, so the island doesn't morph.
     public func showInlineLevel(_ activity: Activity) {
         content.model.inlineLevel = activity
@@ -285,6 +315,7 @@ public final class ScreenIsland {
             surface.setLift(false, reduceMotion: reduce)
         }
         surface.morph(to: t.to, token: spring, velocity: velocity, reduceMotion: reduce)
+        updateMaterial(open: t.to == .expanded, animated: true)
         let compactShown = t.to == .compact && !layout.notch.hidesAtRest
         surface.setCompactContent(result.primary, visible: compactShown)
         surface.setBubbles(result.bubbles, visible: compactShown && (delegate?.preferences.showSideBubbles ?? true))

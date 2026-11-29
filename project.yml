@@ -48,6 +48,10 @@ targets:
       - App
       - path: Helpers/NowPlaying/nowplaying.pl
         buildPhase: resources
+      - path: Tools/cli/zenith
+        buildPhase: resources
+      - path: Tools/cli/claude-code-hook.sh
+        buildPhase: resources
     dependencies:
       # Shipped (not linked): perl loads it from Contents/Resources.
       - target: ZenithNowPlaying
@@ -116,6 +120,7 @@ targets:
       - package: IslandCore
       - package: Providers
       - package: IslandUI
+      - package: ActivityAPI
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.debz.zenith.tests

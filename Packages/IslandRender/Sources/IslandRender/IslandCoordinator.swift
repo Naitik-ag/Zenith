@@ -93,6 +93,9 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
     /// presses. If the panel is open, the level shows inside it instead of morphing the island.
     public func showLevel(_ activity: Activity) {
         var activity = activity
+        if let l = activity.level, l.kind == .volume {
+            setVolume(OutputVolume(value: l.value, muted: l.muted, settable: true))
+        }
         // Accent is contextual (PLAN §5.3): while music plays, the volume bar takes the album's colour.
         if activity.level?.kind == .volume, let primary = arbiterResult.primary, primary.media != nil {
             activity.tint = primary.tint
@@ -118,6 +121,14 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
     public func setWeather(_ w: WeatherSnapshot?) {
         weather = w
         for i in islands.values { i.content.model.weather = w }
+    }
+
+    /// The output's volume for the player's slider, on every island.
+    public private(set) var volume: OutputVolume?
+    public func setVolume(_ v: OutputVolume?) {
+        guard v != volume else { return }
+        volume = v
+        for i in islands.values { i.content.model.volume = v }
     }
 
     /// HUDs are visible unless Zenith is paused, hidden for a while, or hidden by a full-screen app.
@@ -188,7 +199,7 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
     }
 
     public func islandDismissPrimary(_ island: ScreenIsland) {
-        guard let p = arbiterResult.primary, p.priority != .critical else { return }
+        guard let p = arbiterResult.livePrimary, p.priority != .critical else { return }
         dismissed[p.id] = .now
         if focused == p.id { focused = nil }
         rearbitrate()
@@ -346,6 +357,7 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
                 island.activitiesChanged(arbiterResult, showBubbles: preferences.showSideBubbles)
                 island.content.model.calendar = calendar
                 island.content.model.weather = weather
+                island.content.model.volume = volume
                 island.setAcceptsFiles(preferences.fileTrayEnabled)
                 if preferences.isPaused { island.setPaused(true) }
                 islands[id] = island
@@ -370,8 +382,20 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
         for screen in NSScreen.screens {
             guard let island = islands[ScreenMetrics(screen: screen).displayID] else { continue }
             let fullScreen = !preferences.showInFullScreen && ScreenQueries.frontmostAppIsFullScreen(on: screen)
-            island.setSuppressed(fullScreen || hiddenUntil != nil)
+            island.setSuppressed(fullScreen || hiddenUntil != nil || hiddenBySystem)
         }
+    }
+
+    /// Mission Control is open, or a game is in front (each with its own setting).
+    private var hiddenBySystem: Bool {
+        (preferences.hideInMissionControl && missionControl.isActive)
+            || (preferences.hideWhileGaming && GameDetection.isGame(NSWorkspace.shared.frontmostApplication))
+    }
+    private let missionControl = MissionControlWatcher()
+
+    /// Accessibility may be granted after launch (the HUD prompt): start watching Mission Control then.
+    public func accessibilityMayHaveChanged() {
+        if preferences.hideInMissionControl { missionControl.start() }
     }
 
     // MARK: - Hide for a while (§4.2 right-click menu)
@@ -400,6 +424,8 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
     // MARK: - Observation (all notification-driven)
 
     private func observeSystem() {
+        missionControl.onChange = { [weak self] _ in self?.refreshFullScreen() }
+        if preferences.hideInMissionControl { missionControl.start() }
         let nc = NotificationCenter.default
         let ws = NSWorkspace.shared.notificationCenter
         observers.append(nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
@@ -407,9 +433,20 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
         })
         for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
             observers.append(ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.frontmostChanged() }
+                MainActor.assumeIsolated {
+                    // A Space switch always ends Mission Control (in case its exit notification was missed).
+                    if name == NSWorkspace.activeSpaceDidChangeNotification { self?.missionControl.spaceChanged() }
+                    self?.frontmostChanged()
+                }
             })
         }
+        // The Accessibility list changed (Zenith may just have been allowed): Mission Control needs it.
+        observers.append(DistributedNotificationCenter.default().addObserver(forName: NSNotification.Name("com.apple.accessibility.api"), object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(300))
+                self?.accessibilityMayHaveChanged()
+            }
+        })
         observers.append(ws.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { _ in })
         // Pause on sleep/lock is a no-op in M1 (nothing runs at rest); M2 providers hook in here.
     }
@@ -439,6 +476,9 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
             _ = preferences.pinnedSpace
             _ = preferences.fileTrayEnabled
             _ = preferences.accentHex
+            _ = preferences.hideInMissionControl
+            _ = preferences.hideWhileGaming
+            _ = preferences.islandMaterial
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 self?.preferencesChanged()
@@ -469,7 +509,9 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
             i.setPaused(p.isPaused)
             i.activitiesChanged(arbiterResult, showBubbles: p.showSideBubbles)
             i.setAcceptsFiles(p.fileTrayEnabled)
+            i.updateMaterial(open: i.machine.state == .expanded, animated: false)
         }
+        if p.hideInMissionControl { missionControl.start() } else { missionControl.stop() }
         updateDragWatcher()
         refreshFullScreen()
     }

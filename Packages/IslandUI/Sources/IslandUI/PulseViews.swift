@@ -106,7 +106,9 @@ public enum HUDMetrics {
 /// level HUDs: glyph and name to the left of the camera, the value to the right. Nothing drops
 /// below the menu bar.
 public enum AlertMetrics {
-    static let maxEar: CGFloat = 160
+    static let maxEar: CGFloat = 184
+    /// Device art is drawn larger than a glyph.
+    static let deviceGlyphWidth: CGFloat = 24
     nonisolated(unsafe) private static let nsTitleFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
     nonisolated(unsafe) private static let nsValueFont: NSFont = {
         let base = NSFont.systemFont(ofSize: 13, weight: .semibold)
@@ -122,11 +124,32 @@ public enum AlertMetrics {
     /// One ear's width; both ears match so the island stays centred on the camera.
     public static func earWidth(for a: Activity) -> CGFloat {
         let i = HUDMetrics.inset
-        let left = i + HUDMetrics.glyphWidth + HUDMetrics.glyphGap + width(a.title, nsTitleFont) + i
+        let glyph = a.id.hasPrefix(DeviceArt.idPrefix) ? deviceGlyphWidth : HUDMetrics.glyphWidth
+        let left = i + glyph + HUDMetrics.glyphGap + width(a.title, nsTitleFont) + i
         var right = i + i
         if a.media != nil { right += 19 }
         if let v = value(for: a) { right += width(v, nsValueFont) }
         return min(maxEar, max(64, left, right))
+    }
+}
+
+/// Headphones, earbuds and speakers drawn as objects rather than icons: a larger glyph lit from
+/// above (white to brushed grey), hopping in once as it connects. The status colour stays in
+/// the right ear, so the device keeps its own look.
+struct DeviceGlyph: View {
+    let symbol: String
+    @State private var arrived = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 16, weight: .regular))
+            .symbolRenderingMode(.hierarchical)
+            .foregroundStyle(LinearGradient(colors: [.white, Color(white: 0.66)], startPoint: .top, endPoint: .bottom))
+            .shadow(color: .white.opacity(0.18), radius: 3)
+            .symbolEffect(.bounce.up, options: .nonRepeating, value: arrived)
+            .onAppear { if !reduceMotion { arrived = true } }
+            .accessibilityHidden(true)
     }
 }
 
@@ -143,6 +166,8 @@ struct AlertEarsView: View {
                 Group {
                     if activity.media != nil {
                         ArtworkView(artwork: activity.artwork, symbol: activity.symbol, size: 18, radius: 5, tint: activity.tint)
+                    } else if activity.id.hasPrefix(DeviceArt.idPrefix) {
+                        DeviceGlyph(symbol: activity.symbol)
                     } else {
                         Image(systemName: activity.symbol)
                             .font(IslandTokens.Glyph.hud)
@@ -150,7 +175,7 @@ struct AlertEarsView: View {
                             .contentTransition(.symbolEffect(.replace))
                     }
                 }
-                .frame(width: HUDMetrics.glyphWidth, alignment: .leading)
+                .frame(width: activity.id.hasPrefix(DeviceArt.idPrefix) ? AlertMetrics.deviceGlyphWidth : HUDMetrics.glyphWidth, alignment: .leading)
                 Text(activity.title)
                     .font(HUDMetrics.labelFont)
                     .lineLimit(1)
@@ -374,8 +399,11 @@ struct TrackPeekView: View {
 /// art · title over artist · live bars, then the scrubber, then five controls across the width.
 struct MediaCard: View {
     let activity: Activity
+    var volume: OutputVolume?
     let onAction: (MediaAction) -> Void
     static let artSize: CGFloat = 56
+    /// The volume row under the transport (added to the panel's height when shown).
+    static let volumeRowHeight: CGFloat = 26
     @State private var hovering = false
 
     var body: some View {
@@ -411,6 +439,10 @@ struct MediaCard: View {
             Spacer(minLength: IslandTokens.Space.s)
             Scrubber(media: media, onSeek: { onAction(.seek($0)) })
             Transport(media: media, tint: activity.tint, onAction: onAction)
+            if let volume {
+                VolumeSlider(volume: volume, onChange: { onAction(.setVolume($0)) })
+                    .frame(height: Self.volumeRowHeight)
+            }
         }
         .frame(maxWidth: .infinity)
         .onHover { hovering = $0 }
@@ -692,5 +724,64 @@ struct Transport: View {
         }
         .buttonStyle(RowButtonStyle())
         .accessibilityLabel(label)
+    }
+}
+
+
+/// The player's volume: a slim bar between a quiet and a loud speaker, like the scrubber above it.
+/// Dragging sets the default output's level live; the bar thickens under the pointer.
+struct VolumeSlider: View {
+    let volume: OutputVolume
+    let onChange: (Double) -> Void
+    @State private var drag: Double?
+    @State private var hovering = false
+
+    var body: some View {
+        let value = drag ?? (volume.muted ? 0 : volume.value)
+        HStack(spacing: IslandTokens.Space.s) {
+            Button { onChange(max(0, value - 0.0625)) } label: {
+                Image(systemName: value <= 0.001 ? "speaker.slash.fill" : "speaker.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 18, height: IslandTokens.hitTarget - 4)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
+            GeometryReader { geo in
+                LevelBar(value: value, tint: IslandTokens.scrubFill)
+                    .opacity(volume.settable ? 1 : 0.5)
+                    .frame(height: hovering || drag != nil ? 7 : 5)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .onChanged { v in
+                            guard volume.settable else { return }
+                            let f = min(1, max(0, v.location.x / max(1, geo.size.width)))
+                            drag = f
+                            onChange(f)
+                        }
+                        .onEnded { _ in drag = nil })
+                    .onHover { hovering = $0 && volume.settable }
+            }
+            Button { onChange(min(1, value + 0.0625)) } label: {
+                Image(systemName: "speaker.wave.3.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .frame(width: 22, height: IslandTokens.hitTarget - 4)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
+        }
+        .foregroundStyle(IslandTokens.Color.secondary)
+        .disabled(!volume.settable)
+        .help(volume.settable ? "" : "This output's volume can't be changed here")
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Volume")
+        .accessibilityValue(volume.muted ? "Muted" : "\(LevelHUDView.percent(value)) percent")
+        .accessibilityAdjustableAction { dir in
+            onChange(min(1, max(0, value + (dir == .increment ? 0.0625 : -0.0625))))
+        }
     }
 }

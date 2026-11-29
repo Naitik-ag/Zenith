@@ -21,6 +21,29 @@ struct ArbiterTests {
         #expect(r.waiting.map(\.id) == ["note"])
     }
 
+    @Test func idleFillsOnlyAnEmptyIsland() {
+        let alone = ActivityArbiter.arbitrate([a("idle", .idle)])
+        #expect(alone.primary?.id == "idle")
+        #expect(alone.livePrimary == nil)
+        let r = ActivityArbiter.arbitrate([a("idle", .idle, 50), a("note", .ambient, 0)])
+        #expect(r.primary?.id == "note")
+        #expect(r.bubbles.isEmpty && r.waiting.isEmpty)
+        // Pinning or focusing can't promote the filler over a live activity.
+        let f = ActivityArbiter.arbitrate([a("idle", .idle), a("note", .ambient)], pinned: ["idle"], focused: "idle")
+        #expect(f.primary?.id == "note")
+        #expect(ActivityArbiter.cycle([a("idle", .idle), a("note", .ambient)], current: "note", forward: true) == nil)
+    }
+
+    @Test func idleNextChange() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let t = Date(timeIntervalSince1970: 1_000_000 * 60 + 15) // 15 s past a minute
+        #expect(IdleActivity.nextChange(for: .clock, from: t, calendar: cal) == 45)
+        #expect(IdleActivity.nextChange(for: .battery, from: t, calendar: cal) == nil)
+        let d = IdleActivity.nextChange(for: .date, from: t, calendar: cal)!
+        #expect(d > 0 && d <= 86_400)
+    }
+
     @Test func atMostTwoBubbles() {
         let r = ActivityArbiter.arbitrate((0..<6).map { a("x\($0)", .ambient, Double($0)) })
         #expect(r.bubbles.count == 2)

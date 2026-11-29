@@ -17,6 +17,13 @@ public final class IslandSurfaceView: NSView {
     /// Second shape for Reduce Motion crossfades (§8): fades in the target while `shape` fades out.
     private let fadeShape = CAShapeLayer()
     private var outline: CAShapeLayer?
+    /// Shapes that follow every morph of `shape`: the material's mask and Glass's rim.
+    public let materialMask = CAShapeLayer()
+    private let rim = CAShapeLayer()
+    /// Per-height black for the material styles (the shape's mask; all opaque for Black).
+    private let tintMask = CAGradientLayer()
+    private var material: IslandMaterial = .black
+    private var materialOpen = false
     /// The rectangle panel content is clipped to (masksToBounds). Springs in lock-step with the path.
     public let body = CALayer()
     private let compact = CompactContentLayer()
@@ -51,22 +58,33 @@ public final class IslandSurfaceView: NSView {
         root.frame = bounds
         root.isGeometryFlipped = true // y-down, matching IslandPathBuilder
         root.actions = Self.noActions
-        for l in [shape, fadeShape] {
+        for l in [shape, fadeShape, rim] {
             l.frame = root.bounds
             l.actions = Self.noActions
             l.fillColor = CGColor(gray: 0, alpha: 1)
         }
         fadeShape.opacity = 0
+        materialMask.actions = Self.noActions
+        materialMask.fillColor = CGColor(gray: 0, alpha: 1)
+        rim.actions = Self.noActions
+        rim.fillColor = nil
+        rim.lineWidth = 1
+        rim.strokeColor = CGColor(gray: 1, alpha: 1)
+        rim.opacity = 0
+        tintMask.actions = Self.noActions
+        tintMask.colors = [CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: 1)]
         body.actions = Self.noActions
         body.masksToBounds = true
         body.anchorPoint = CGPoint(x: 0.5, y: 0)
         root.addSublayer(shape)
         root.addSublayer(fadeShape)
+        root.addSublayer(rim)
         root.addSublayer(body)
         body.addSublayer(compact)
         layer = root
         wantsLayer = true
         rebuildCache()
+        layoutMaterial()
         apply(restingSpec, path: paths[.dormant]!)
         layoutCompact()
         applyScale()
@@ -86,7 +104,8 @@ public final class IslandSurfaceView: NSView {
         centerX = layout.stageSize.width / 2
         frame = CGRect(origin: .zero, size: layout.stageSize)
         root.frame = bounds
-        for l in [shape, fadeShape] { l.frame = root.bounds }
+        for l in [shape, fadeShape, rim] { l.frame = root.bounds }
+        layoutMaterial()
         rebuildCache()
         cancelFlight()
         restingSpec = specs[state]!
@@ -104,6 +123,7 @@ public final class IslandSurfaceView: NSView {
             specs[state] = spec
             paths[state] = IslandPathBuilder.path(for: spec, centerX: centerX)
         }
+        layoutMaterial()
     }
 
     /// Paths are built once per layout; a morph never builds a path for a state target.
@@ -205,9 +225,9 @@ public final class IslandSurfaceView: NSView {
         CATransaction.setDisableActions(true)
         shape.path = targetPath
         shape.add(probe, forKey: "morph")
-        if let outline {
-            outline.path = targetPath
-            outline.add(springAnimation("path", from: fromPath, to: targetPath, token: token, velocity: v0, begin: now), forKey: "morph")
+        for f in followers {
+            f.path = targetPath
+            f.add(springAnimation("path", from: fromPath, to: targetPath, token: token, velocity: v0, begin: now), forKey: "morph")
         }
         let (fb, fp) = bodyGeometry(from)
         let (tb, tp) = bodyGeometry(target)
@@ -313,7 +333,7 @@ public final class IslandSurfaceView: NSView {
             }
         }
         fadeShape.add(fade, forKey: "fade")
-        outline?.path = path
+        for f in followers { f.path = path }
         CATransaction.commit()
     }
 
@@ -322,14 +342,14 @@ public final class IslandSurfaceView: NSView {
         pendingRetarget = nil
         link?.isPaused = true
         shape.removeAllAnimations()
-        outline?.removeAllAnimations()
+        for f in followers { f.removeAnimation(forKey: "morph") }
         body.removeAnimation(forKey: "morph.bounds")
         body.removeAnimation(forKey: "morph.position")
     }
 
     private func apply(_ spec: IslandShapeSpec, path: CGPath) {
         shape.path = path
-        outline?.path = path
+        for f in followers { f.path = path }
         let (b, p) = bodyGeometry(spec)
         body.bounds = b
         body.position = p
@@ -419,6 +439,63 @@ public final class IslandSurfaceView: NSView {
         bubbles.removeAll()
     }
 
+    // MARK: - Material (Frosted, Glass, Blur)
+
+    private var followers: [CAShapeLayer] { [materialMask, rim] + (outline.map { [$0] } ?? []) }
+
+    /// The style, and whether the panel is open (the blur only shows while it is).
+    /// Returns whether the blur view behind should be visible.
+    @discardableResult
+    public func setMaterial(_ m: IslandMaterial, open: Bool, animated: Bool) -> Bool {
+        let changed = m != material || open != materialOpen
+        material = m
+        materialOpen = open
+        guard changed else { return m.usesBlur && open }
+        let on = m.usesBlur && open
+        let t = on ? m.tint : (top: 1.0, bottom: 1.0)
+        let colors = [CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: t.top), CGColor(gray: 0, alpha: t.bottom)]
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        shape.mask = m.usesBlur ? tintMask : nil
+        if animated {
+            let from = tintMask.presentation()?.colors ?? tintMask.colors
+            let a = CABasicAnimation(keyPath: "colors")
+            a.fromValue = from
+            a.toValue = colors
+            a.duration = on ? 0.28 : 0.16
+            a.timingFunction = ContentMotion.easeOut
+            tintMask.add(a, forKey: "tint")
+            let r = CABasicAnimation(keyPath: "opacity")
+            r.fromValue = rim.presentation()?.opacity ?? rim.opacity
+            r.toValue = on ? Float(m.rimOpacity) : 0
+            r.duration = a.duration
+            rim.add(r, forKey: "rim")
+        }
+        tintMask.colors = colors
+        rim.opacity = on ? Float(m.rimOpacity) : 0
+        CATransaction.commit()
+        return on
+    }
+
+    /// The gradient runs from the bottom of the camera band to the bottom of the open panel.
+    private func layoutMaterial() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        tintMask.frame = root.bounds
+        let h = max(1, root.bounds.height)
+        let band = layout.notch.height / h
+        let bottom = max(band + 0.01, layout.spec(for: .expanded).height / h)
+        // y-down root: start (0) is the top of the screen.
+        tintMask.startPoint = CGPoint(x: 0.5, y: 0)
+        tintMask.endPoint = CGPoint(x: 0.5, y: 1)
+        tintMask.locations = [0, NSNumber(value: band), NSNumber(value: min(1, band + 0.02)), NSNumber(value: min(1, bottom))]
+        // The blur view's layer is y-up; paths are y-down, so the mask is flipped about its centre.
+        materialMask.bounds = CGRect(origin: .zero, size: root.bounds.size)
+        materialMask.position = CGPoint(x: root.bounds.midX, y: root.bounds.midY)
+        materialMask.transform = CATransform3DMakeScale(1, -1, 1)
+        CATransaction.commit()
+    }
+
     // MARK: - Debug
 
     public var showsOutline: Bool {
@@ -442,7 +519,7 @@ public final class IslandSurfaceView: NSView {
     }
 
     private func applyScale() {
-        for l in [root, shape, fadeShape, body] { l.contentsScale = backingScale }
+        for l in [root, shape, fadeShape, body, rim, materialMask, tintMask] { l.contentsScale = backingScale }
         outline?.contentsScale = backingScale
     }
 

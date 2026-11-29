@@ -22,6 +22,8 @@ public final class IslandContentModel {
     public var calendar: CalendarPanelState = .off
     /// Today's weather (opt-in): the camera band's left ear, and the idle panel on a clear day.
     public var weather: WeatherSnapshot?
+    /// The output's volume for the player's slider (refreshed when the panel opens and on volume keys).
+    public var volume: OutputVolume?
     /// Home (media, calendar) or the file tray.
     public var page: PanelPage = .home
     /// A file drag near the notch (drop zone shown) or over the panel (drop will land).
@@ -69,6 +71,21 @@ public enum MediaAction: Sendable, Equatable {
     case cycleRepeat
     /// Skip by seconds (podcasts): negative goes back.
     case skip(Double)
+    /// The player's volume slider (0…1, the default output).
+    case setVolume(Double)
+}
+
+/// The default output's level, for the player's volume slider.
+public struct OutputVolume: Equatable, Sendable {
+    public var value: Double
+    public var muted: Bool
+    /// False for outputs macOS can't set a level on (HDMI without volume control).
+    public var settable: Bool
+    public init(value: Double, muted: Bool, settable: Bool) {
+        self.value = value
+        self.muted = muted
+        self.settable = settable
+    }
 }
 
 public struct IslandContentView: View {
@@ -87,8 +104,10 @@ public struct IslandContentView: View {
         let others = !(result.bubbles.isEmpty && result.waiting.isEmpty)
         let extra: CGFloat = others ? PanelMetrics.othersWidth + IslandTokens.Space.l : 0
         // Media and the idle calendar share one footprint (Alcove's ≈ 360 × 185 including the camera band).
-        guard let primary = result.primary else { return CGSize(width: 384, height: h + 148) }
-        if primary.media != nil { return CGSize(width: 384, height: h + 148) }
+        guard let primary = result.livePrimary else { return CGSize(width: 384, height: h + 148) }
+        if primary.media != nil {
+            return CGSize(width: 384, height: h + 148 + (ZenithPreferences.shared.playerVolumeSlider ? MediaCard.volumeRowHeight : 0))
+        }
         return CGSize(width: 384 + extra, height: h + 84)
     }
 
@@ -203,10 +222,10 @@ struct ExpandedPanelView: View {
             HStack(alignment: .center, spacing: IslandTokens.Space.l) {
                 if model.page == .tray {
                     TrayView(shelf: model.shelf, drop: model.drop)
-                } else if let primary = model.activities.primary {
+                } else if let primary = model.activities.livePrimary {
                     if primary.media != nil {
                         // One thing at a time, like Alcove; other activities are a swipe away.
-                        MediaCard(activity: primary, onAction: model.onMedia)
+                        MediaCard(activity: primary, volume: ZenithPreferences.shared.playerVolumeSlider ? model.volume : nil, onAction: model.onMedia)
                     } else if let event = primary.calendarEvent {
                         EventCard(activity: primary, event: event, onOpenURL: model.onOpenURL)
                     } else {

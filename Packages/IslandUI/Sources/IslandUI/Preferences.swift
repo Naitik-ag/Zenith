@@ -28,6 +28,14 @@ public final class ZenithPreferences {
     /// The capsule in the menu bar. Hidden, Settings is still in the island's right-click menu,
     /// and opening Zenith again from Finder or Spotlight shows Settings.
     public var showMenuBarIcon: Bool { didSet { save(showMenuBarIcon, "showMenuBarIcon") } }
+    /// Step aside while Mission Control is open (needs Accessibility).
+    public var hideInMissionControl: Bool { didSet { save(hideInMissionControl, "hideInMissionControl") } }
+    /// Step aside while a game is in front (its App Store category is Games).
+    public var hideWhileGaming: Bool { didSet { save(hideWhileGaming, "hideWhileGaming") } }
+    /// The open island's surface: Black (default), Frosted, Glass or Blur.
+    public var islandMaterial: IslandMaterial { didSet { save(islandMaterial.rawValue, "islandMaterial") } }
+    /// Battery, clock or date in the closed island while nothing is live.
+    public var idleActivity: IdleActivity { didSet { save(idleActivity.rawValue, "idleActivity") } }
     public var isPaused: Bool { didSet { save(isPaused, "isPaused") } }
     /// Experimental: put the windows in their own SkyLight space (private API, kill-switched).
     public var pinnedSpace: Bool { didSet { save(pinnedSpace, "pinnedSpace") } }
@@ -71,6 +79,8 @@ public final class ZenithPreferences {
     }
 
     /// Bars follow the actual sound (Core Audio tap; asks for audio-capture permission).
+    /// A volume slider under the player's controls.
+    public var playerVolumeSlider: Bool { didSet { save(playerVolumeSlider, "playerVolumeSlider") } }
     public var liveWaveform: Bool { didSet { save(liveWaveform, "liveWaveform") } }
     /// Hide the media activity while its own app is in front (you're already looking at it).
     public var hideMediaWhileSourceActive: Bool { didSet { save(hideMediaWhileSourceActive, "hideMediaWhileSourceActive") } }
@@ -88,10 +98,20 @@ public final class ZenithPreferences {
     public var weatherPlace: String { didSet { save(weatherPlace, "weatherPlace") } }
     public var weatherLatitude: Double { didSet { save(weatherLatitude, "weatherLatitude") } }
     public var weatherLongitude: Double { didSet { save(weatherLongitude, "weatherLongitude") } }
+    /// Downloads in progress (Safari, Chrome, Firefox) in the island.
+    public var downloadsEnabled: Bool { didSet { save(downloadsEnabled, "downloadsEnabled") } }
+    /// A sound when a timer ends or a Pomodoro phase changes.
+    public var timerSounds: Bool { didSet { save(timerSounds, "timerSounds") } }
+    /// The local Activity API socket (scripts, the `zenith` CLI, Claude Code hooks).
+    public var activityAPIEnabled: Bool { didSet { save(activityAPIEnabled, "activityAPIEnabled") } }
+    /// A sound when a Claude Code turn finishes.
+    public var claudeDoneSound: Bool { didSet { save(claudeDoneSound, "claudeDoneSound") } }
     /// A soft sound on the hour.
     public var hourlyChime: Bool { didSet { save(hourlyChime, "hourlyChime") } }
     public var privacyIndicatorEnabled: Bool { didSet { save(privacyIndicatorEnabled, "privacyIndicatorEnabled") } }
     /// Off until the user turns it on: it triggers the Bluetooth permission prompt (§9).
+    /// Wired earphones and USB audio plugging in and out (no permission needed).
+    public var wiredDevicesEnabled: Bool { didSet { save(wiredDevicesEnabled, "wiredDevicesEnabled") } }
     public var bluetoothDevicesEnabled: Bool { didSet { save(bluetoothDevicesEnabled, "bluetoothDevicesEnabled") } }
     /// Drag files onto the notch to keep them in the tray (Alcove's File Tray).
     public var fileTrayEnabled: Bool { didSet { save(fileTrayEnabled, "fileTrayEnabled") } }
@@ -109,12 +129,17 @@ public final class ZenithPreferences {
         peekSeconds = defaults.object(forKey: "peekSeconds") as? Double ?? 2.0
         showMenuBarIcon = Self.bool(defaults, "showMenuBarIcon", true)
         isPaused = Self.bool(defaults, "isPaused", false)
+        islandMaterial = IslandMaterial(rawValue: defaults.string(forKey: "islandMaterial") ?? "") ?? .black
+        idleActivity = IdleActivity(rawValue: defaults.string(forKey: "idleActivity") ?? "") ?? .off
+        hideInMissionControl = Self.bool(defaults, "hideInMissionControl", true)
+        hideWhileGaming = Self.bool(defaults, "hideWhileGaming", true)
         pinnedSpace = Self.bool(defaults, "pinnedSpace", false)
         replaceSystemHUDs = Self.bool(defaults, "replaceSystemHUDs", true)
         nowPlayingEnabled = Self.bool(defaults, "nowPlayingEnabled", true)
         trackChangePeeks = Self.bool(defaults, "trackChangePeeks", true)
         cleanMediaTitles = Self.bool(defaults, "cleanMediaTitles", true)
         liveWaveform = Self.bool(defaults, "liveWaveform", false)
+        playerVolumeSlider = Self.bool(defaults, "playerVolumeSlider", true)
         linkHUDStyles = Self.bool(defaults, "linkHUDStyles", true)
         calendarEnabled = Self.bool(defaults, "calendarEnabled", false)
         calendarLeadMinutes = defaults.object(forKey: "calendarLeadMinutes") as? Int ?? 10
@@ -131,6 +156,10 @@ public final class ZenithPreferences {
         batterySounds = Self.bool(defaults, "batterySounds", false)
         keepAwakeDisplay = Self.bool(defaults, "keepAwakeDisplay", true)
         hourlyChime = Self.bool(defaults, "hourlyChime", false)
+        downloadsEnabled = Self.bool(defaults, "downloadsEnabled", true)
+        timerSounds = Self.bool(defaults, "timerSounds", true)
+        activityAPIEnabled = Self.bool(defaults, "activityAPIEnabled", true)
+        claudeDoneSound = Self.bool(defaults, "claudeDoneSound", false)
         focusEnabled = Self.bool(defaults, "focusEnabled", false)
         weatherEnabled = Self.bool(defaults, "weatherEnabled", false)
         weatherPlace = defaults.string(forKey: "weatherPlace") ?? ""
@@ -138,6 +167,7 @@ public final class ZenithPreferences {
         weatherLongitude = defaults.double(forKey: "weatherLongitude")
         privacyIndicatorEnabled = Self.bool(defaults, "privacyIndicatorEnabled", true)
         bluetoothDevicesEnabled = Self.bool(defaults, "bluetoothDevicesEnabled", false)
+        wiredDevicesEnabled = Self.bool(defaults, "wiredDevicesEnabled", true)
         fileTrayEnabled = Self.bool(defaults, "fileTrayEnabled", true)
     }
 

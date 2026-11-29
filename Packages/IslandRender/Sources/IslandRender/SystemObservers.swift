@@ -68,3 +68,62 @@ enum ScreenQueries {
         return rects
     }
 }
+
+/// Mission Control open/closed, from the Dock's own accessibility notifications (the same ones
+/// window managers use). Event-driven: nothing runs until Mission Control opens or closes.
+/// Needs Accessibility (Zenith already asks for it to replace the volume HUD); without it this is inert.
+@MainActor
+final class MissionControlWatcher {
+    private(set) var isActive = false { didSet { if isActive != oldValue { onChange(isActive) } } }
+    var onChange: (Bool) -> Void = { _ in }
+    private var observer: AXObserver?
+    private var dockPID: pid_t = 0
+    private static let shows = ["AXExposeShowAllWindows", "AXExposeShowFrontWindows", "AXExposeShowDesktop"]
+    private static let exit = "AXExposeExit"
+
+    func start() {
+        guard observer == nil, AXIsProcessTrusted(),
+              let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return }
+        dockPID = dock.processIdentifier
+        var obs: AXObserver?
+        let callback: AXObserverCallback = { _, _, name, refcon in
+            guard let refcon else { return }
+            let me = Unmanaged<MissionControlWatcher>.fromOpaque(refcon).takeUnretainedValue()
+            let n = name as String
+            MainActor.assumeIsolated { me.isActive = n != MissionControlWatcher.exit }
+        }
+        guard AXObserverCreate(dockPID, callback, &obs) == .success, let obs else { return }
+        let app = AXUIElementCreateApplication(dockPID)
+        let refcon = Unmanaged.passUnretained(self).toOpaque()
+        for n in Self.shows + [Self.exit] { AXObserverAddNotification(obs, app, n as CFString, refcon) }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
+        observer = obs
+    }
+
+    func stop() {
+        if let obs = observer {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
+        }
+        observer = nil
+        isActive = false
+    }
+
+    /// A Space switch always ends Mission Control (in case its exit notification was missed).
+    func spaceChanged() { isActive = false }
+}
+
+@MainActor
+enum GameDetection {
+    private static var cache: [String: Bool] = [:]
+
+    /// Whether an app is a game: its App Store category (`LSApplicationCategoryType`) is Games or a
+    /// games subcategory ("public.app-category.action-games"). Read once per app.
+    static func isGame(_ app: NSRunningApplication?) -> Bool {
+        guard let app, let id = app.bundleIdentifier else { return false }
+        if let hit = cache[id] { return hit }
+        let category = app.bundleURL.flatMap { Bundle(url: $0)?.object(forInfoDictionaryKey: "LSApplicationCategoryType") as? String } ?? ""
+        let game = category.hasSuffix("games")
+        cache[id] = game
+        return game
+    }
+}

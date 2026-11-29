@@ -241,8 +241,8 @@ final class NowPlayingTests: XCTestCase {
     }
 
     func testBluetoothSymbols() {
-        XCTAssertEqual(BluetoothDeviceProvider.symbol(for: "Debz's AirPods Pro"), "airpodspro")
-        XCTAssertEqual(BluetoothDeviceProvider.symbol(for: "AirPods Max"), "airpodsmax")
-        XCTAssertEqual(BluetoothDeviceProvider.symbol(for: "Sony WH-1000XM5"), "headphones")
+        XCTAssertEqual(DeviceArt.symbol(name: "Debz's AirPods Pro"), "airpodspro")
+        XCTAssertEqual(DeviceArt.symbol(name: "AirPods Max"), "airpodsmax")
+        XCTAssertEqual(DeviceArt.symbol(name: "Sony WH-1000XM5"), "headphones")
     }
 }

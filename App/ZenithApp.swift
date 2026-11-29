@@ -94,6 +94,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case "lowpower": Activity(id: "p", priority: .hud, title: "Low Power Mode", symbol: "leaf.fill", trailingText: "On", tint: .yellow)
             case "keepawake": Activity(id: "p", priority: .hud, title: "Keep Awake", symbol: "cup.and.saucer.fill", trailingText: "Ended", tint: .orange)
             case "link": Activity(id: "p", priority: .hud, title: "Song link", subtitle: "Copied", symbol: "link")
+            case "oppo": Activity(id: DeviceArt.idPrefix + "p", priority: .hud, title: "OPPO Enco Air5 Pro", subtitle: "Connected", symbol: DeviceArt.symbol(name: "OPPO Enco Air5 Pro"), tint: .green)
+            case "wired": Activity(id: DeviceArt.idPrefix + "p", priority: .hud, title: "Earphones", subtitle: "Connected", symbol: DeviceArt.symbol(.wiredEarphones), tint: .green)
             case "longname": Activity(id: "p", priority: .hud, title: "Debayan's AirPods Pro Max", subtitle: "Disconnected", symbol: "airpodsmax")
             default: Activity(id: "p", priority: .hud, title: "AirPods Pro", subtitle: "82%", symbol: "airpodspro", progress: 0.82, tint: .green)
             }
@@ -103,6 +105,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         if defaults.bool(forKey: "ZenithFocusProbe") { FocusProbe.shared.start() }
+        if let m = defaults.string(forKey: "ZenithTimer"), let minutes = Int(m) { pulse.startTimer(minutes: minutes) }
+        if defaults.bool(forKey: "ZenithPomodoro") { pulse.startPomodoro() }
         if let m = defaults.string(forKey: "ZenithKeepAwake"), let minutes = Int(m) {
             pulse.startKeepAwake(minutes: minutes)
         }
@@ -213,6 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             })
         }
         menu.addItem(pulse.keepAwakeMenuItem())
+        pulse.timerMenuItems().forEach(menu.addItem)
         menu.addItem(.separator())
         let pause = ClosureMenuItem("Pause Live Activities") { prefs.isPaused.toggle() }
         pause.state = prefs.isPaused ? .on : .off
