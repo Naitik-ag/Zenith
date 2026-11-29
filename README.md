@@ -10,6 +10,12 @@ with AppKit and Core Animation. There's no Electron, no web view, and no telemet
 
 > **Version 1.0.** Free and open source. Requires macOS 15 Sequoia or later; best on a MacBook with a notch.
 
+<p align="center">
+  <a href="docs/media/zenith.mp4"><img src="docs/images/video-poster.png" width="720" alt="Zenith's product video: a laptop opens, the camera moves in to the notch, and the island shows Now Playing, volume, AirPods, a timer, the file tray, the calendar and Claude Code"></a>
+  <br>
+  <sub><b><a href="docs/media/zenith.mp4">▶ Watch the 42-second video</a></b></sub>
+</p>
+
 ## Install
 
 **[⬇ Download the latest Zenith](https://github.com/Redfox-OSS/Zenith/releases/latest)** (the `Zenith-<version>.dmg` file).
