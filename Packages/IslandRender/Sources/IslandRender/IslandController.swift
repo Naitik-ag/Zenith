@@ -171,8 +171,8 @@ public final class ScreenIsland {
             if styleChanged {
                 // An alert gave way to a HUD (or back): spring the shape to the other peek form.
                 let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-                surface.morph(to: .peek, token: MotionTokens.islandPeek, reduceMotion: reduce)
-                content.resize(to: surface.spec(for: .peek), token: MotionTokens.islandPeek, reduceMotion: reduce)
+                surface.morph(to: .peek, token: speed(MotionTokens.islandPeek), reduceMotion: reduce)
+                content.resize(to: surface.spec(for: .peek), token: speed(MotionTokens.islandPeek), reduceMotion: reduce)
             }
         } else {
             peekActivity = activity
@@ -197,8 +197,8 @@ public final class ScreenIsland {
         content.setPanel(layout: layout)
         guard animated else { return }
         let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        surface.morph(to: .expanded, token: MotionTokens.islandExpand, reduceMotion: reduce)
-        content.resize(to: surface.spec(for: .expanded), token: MotionTokens.islandExpand, reduceMotion: reduce)
+        surface.morph(to: .expanded, token: speed(MotionTokens.islandExpand), reduceMotion: reduce)
+        content.resize(to: surface.spec(for: .expanded), token: speed(MotionTokens.islandExpand), reduceMotion: reduce)
     }
 
     /// A level HUD while the panel is open: a slim row inside the panel, so the island doesn't morph.
@@ -263,6 +263,7 @@ public final class ScreenIsland {
         signposter.emitEvent("Morph", "\(t.from.rawValue, privacy: .public) → \(t.to.rawValue, privacy: .public)")
         let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let velocity: Double? = { if case .gesture = t.origin { return t.initialVelocity } else { return nil } }()
+        let spring = delegate?.preferences.motionSpeed.adjust(t.spring) ?? t.spring
         if layout.notch.kind == .pill, t.from == .dormant { refreshPillPlacement() }
         if pillBlocked, t.to != .dormant, t.from == .dormant { stage.orderFrontRegardless() }
 
@@ -277,7 +278,7 @@ public final class ScreenIsland {
         if t.to == .expanded || t.to == .peek || !isOverSensors(Pointer.location) {
             surface.setLift(false, reduceMotion: reduce)
         }
-        surface.morph(to: t.to, token: t.spring, velocity: velocity, reduceMotion: reduce)
+        surface.morph(to: t.to, token: spring, velocity: velocity, reduceMotion: reduce)
         let compactShown = t.to == .compact && !layout.notch.hidesAtRest
         surface.setCompactContent(result.primary, visible: compactShown)
         surface.setBubbles(result.bubbles, visible: compactShown && (delegate?.preferences.showSideBubbles ?? true))
@@ -286,11 +287,11 @@ public final class ScreenIsland {
         let target = surface.spec(for: t.to)
         switch t.to {
         case .expanded:
-            content.show(.expanded, shape: target, token: t.spring, velocity: velocity ?? 0, reduceMotion: reduce)
+            content.show(.expanded, shape: target, token: spring, velocity: velocity ?? 0, reduceMotion: reduce)
         case .peek:
-            if let a = peekActivity { content.show(.peek(a), shape: target, token: t.spring, velocity: 0, reduceMotion: reduce) }
+            if let a = peekActivity { content.show(.peek(a), shape: target, token: spring, velocity: 0, reduceMotion: reduce) }
         case .dormant, .compact:
-            content.hide(shape: target, token: t.spring, reduceMotion: reduce)
+            content.hide(shape: target, token: spring, reduceMotion: reduce)
         }
 
         if t.to == .expanded || t.to == .peek {
@@ -305,7 +306,7 @@ public final class ScreenIsland {
         }
         // Resizing a window mid-morph makes the window server drop frames (M1 measurement), so the
         // sensor follows the shape only once the spring has settled.
-        scheduleSensorUpdate(after: t.spring.settlingDuration())
+        scheduleSensorUpdate(after: spring.settlingDuration())
         updateAccessibility()
         if t.to == .dormant, pillBlocked { stage.orderOut(nil); sensor.orderOut(nil); ears.orderOut(nil) }
         delegate?.island(self, didTransition: t)
@@ -666,7 +667,7 @@ public final class ScreenIsland {
                     apply(machine.handle(.pullDown(velocity: toward(.expanded))))
                 } else if !cancelled, g.startState == .compact, g.dy < 0, -g.dy > 30 || v.dy < -Self.commitVelocity {
                     haptic()
-                    surface.morph(to: .compact, token: MotionTokens.islandCollapse, velocity: 0)
+                    surface.morph(to: .compact, token: speed(MotionTokens.islandCollapse), velocity: 0)
                     delegate?.islandDismissPrimary(self)
                 } else {
                     surface.morph(to: g.startState, token: settleToken, velocity: toward(g.startState))
@@ -713,9 +714,13 @@ public final class ScreenIsland {
         }
     }
 
+    /// A motion token at the user's animation speed (Settings › Appearance).
+    private func speed(_ t: SpringToken) -> SpringToken { delegate?.preferences.motionSpeed.adjust(t) ?? t }
+
     /// Gesture settle spring: the fling token normally; the no-bounce collapse token with Reduce Motion.
     private var settleToken: SpringToken {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? MotionTokens.islandCollapse : MotionTokens.islandFling
+        let t = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? MotionTokens.islandCollapse : MotionTokens.islandFling
+        return delegate?.preferences.motionSpeed.adjust(t) ?? t
     }
 
     private func haptic() {

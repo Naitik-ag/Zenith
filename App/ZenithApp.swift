@@ -41,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         coordinator.setShowsOutline(defaults.bool(forKey: "ZenithOutline"))
         coordinator.setAllowsCapture(defaults.bool(forKey: "ZenithAllowCapture"))
         installStatusItem()
+        observeMenuBarIcon()
         #if DEBUG
         overlay = DebugOverlay(coordinator: coordinator)
         if defaults.bool(forKey: "ZenithDebugOverlay") { overlay?.toggle() }
@@ -129,7 +130,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pulse.stopAll() // the helper also exits on its own when its stdin closes
     }
 
+    /// Opening Zenith again (Finder, Spotlight, Launchpad) shows Settings: the way back in when the
+    /// menu bar icon is hidden.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showSettings()
+        return false
+    }
+
     // MARK: - Menu bar extra
+
+    private func observeMenuBarIcon() {
+        withObservationTracking {
+            statusItem?.isVisible = coordinator.preferences.showMenuBarIcon
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in self?.observeMenuBarIcon() }
+        }
+    }
 
     private func installStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)

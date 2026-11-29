@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import IslandCore
 import SwiftUI
 
@@ -80,6 +81,14 @@ struct GeneralSettings: View {
     var body: some View {
         Form {
             Section {
+                LaunchAtLoginToggle()
+                Toggle(isOn: $prefs.showMenuBarIcon) {
+                    Text("Show in the menu bar")
+                    Text("When hidden, open Settings from the island's right-click menu or by opening Zenith again.")
+                }
+            }
+
+            Section {
                 Picker("Open the island", selection: $prefs.expandTrigger) {
                     Text("On hover").tag(ExpandTrigger.hover)
                     Text("On click").tag(ExpandTrigger.click)
@@ -151,7 +160,7 @@ struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
-        .scrollDisabled(true)
+        .settingsPageHeight()
     }
 }
 
@@ -257,6 +266,17 @@ struct LiveActivitiesSettings: View {
                     Text("Battery and charging")
                     Text("Plugging in, unplugging, fully charged, low battery and Low Power Mode.")
                 }
+                Picker("Low battery warning", selection: $prefs.batteryLowThreshold) {
+                    Text("At 10%").tag(10)
+                    Text("At 20%").tag(20)
+                    Text("At 30%").tag(30)
+                }
+                .disabled(!prefs.batteryEnabled)
+                Toggle(isOn: $prefs.batterySounds) {
+                    Text("Play sounds")
+                    Text("When you plug in and when the battery runs low.")
+                }
+                .disabled(!prefs.batteryEnabled)
                 Toggle(isOn: $prefs.privacyIndicatorEnabled) {
                     Text("Camera and microphone in use")
                     Text("A green or orange glyph beside the camera while an app records.")
@@ -268,7 +288,7 @@ struct LiveActivitiesSettings: View {
             }
         }
         .formStyle(.grouped)
-        .scrollDisabled(true)
+        .settingsPageHeight()
         .onAppear(perform: refresh)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
         .onChange(of: prefs.calendarEnabled) {
@@ -469,6 +489,11 @@ struct HUDPreview: View {
 
 struct AppearanceSettings: View {
     @Bindable var prefs: ZenithPreferences
+
+    /// "2", "1.5": no trailing ".0".
+    static func seconds(_ v: Double) -> String {
+        v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
+    }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -480,11 +505,33 @@ struct AppearanceSettings: View {
                     .listRowInsets(EdgeInsets())
                 Toggle("Show other live activities as side bubbles", isOn: $prefs.showSideBubbles)
             }
-            Section("Accessibility") {
-                LabeledContent("Reduce Motion") {
-                    Text(reduceMotion ? "On: morphs crossfade" : "Off: morphs spring")
-                        .foregroundStyle(.secondary)
+            Section {
+                Picker(selection: $prefs.motionSpeed) {
+                    ForEach(MotionSpeed.allCases, id: \.self) { Text($0.title).tag($0) }
+                } label: {
+                    Text("Animation speed")
+                    Text(reduceMotion ? "Reduce Motion is on, so the island crossfades instead."
+                         : prefs.motionSpeed == .smooth ? "Soft springs that settle gently."
+                         : prefs.motionSpeed == .fast ? "Quicker, with less bounce."
+                         : "Opens and closes in about a tenth of a second.")
                 }
+                .pickerStyle(.segmented)
+                .disabled(reduceMotion)
+                LabeledContent("Peeks stay for") {
+                    HStack(spacing: 10) {
+                        Slider(value: $prefs.peekSeconds, in: 1...5, step: 0.5)
+                            .frame(width: 180)
+                            .accessibilityValue("\(Self.seconds(prefs.peekSeconds)) seconds")
+                        Text("\(Self.seconds(prefs.peekSeconds)) s")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .frame(width: 52, alignment: .trailing)
+                    }
+                }
+            } header: {
+                Text("Motion")
+            }
+            Section("Accessibility") {
                 LabeledContent("Reduce Transparency") {
                     Text(reduceTransparency ? "On: solid panels" : "Off")
                         .foregroundStyle(.secondary)
@@ -566,5 +613,72 @@ struct IslandPreview: View {
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .accessibilityElement()
         .accessibilityLabel("Preview of the island playing music")
+    }
+}
+
+/// Launch at login through `SMAppService` (no helper app). The state lives in macOS, not in our
+/// preferences, so it's read back on appear, whenever Zenith comes forward, and after every change.
+struct LaunchAtLoginToggle: View {
+    @State private var status = SMAppService.mainApp.status
+    @State private var failed = false
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { status == .enabled || status == .requiresApproval }, set: set)) {
+            Text("Open at login")
+            if failed {
+                Text("macOS didn't accept the change. Move Zenith to the Applications folder, then try again.")
+            }
+        }
+        .accessibilityValue(status == .requiresApproval ? "Waiting for approval" : "")
+        .onAppear(perform: refresh)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+        if status == .requiresApproval {
+            PermissionWarning(text: "Allow Zenith in Login Items so it can open when you log in.",
+                              buttonTitle: "Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+        }
+    }
+
+    private func refresh() {
+        status = SMAppService.mainApp.status
+        failed = false
+    }
+
+    private func set(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            failed = false
+        } catch {
+            failed = true
+        }
+        status = SMAppService.mainApp.status
+    }
+}
+
+/// An orange warning line with a button that fixes it (permissions, approvals).
+struct PermissionWarning: View {
+    let text: String
+    let buttonTitle: String
+    let action: () -> Void
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button(buttonTitle, action: action)
+        }
+    }
+}
+
+extension View {
+    /// Long tabs scroll instead of growing past the screen (a 13" Air has ≈ 850 pt to spare).
+    func settingsPageHeight() -> some View {
+        let available = (NSScreen.main?.visibleFrame.height ?? 900) - 140
+        return self.frame(height: min(780, available))
     }
 }

@@ -82,7 +82,9 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
     /// Transient alert (Peek). Auto-dismisses after `duration` (1.2–2.5 s); hover pauses it.
     public func peek(_ activity: Activity, duration: Duration = .milliseconds(1800)) {
         guard !preferences.isPaused else { return }
-        handlePeek(peeks.enqueue(.init(activity: activity, duration: duration, isLevel: false)))
+        // Callers pass durations tuned for the 2 s default; the user's peek duration scales them.
+        let scaled = duration * (preferences.peekSeconds / 2.0)
+        handlePeek(peeks.enqueue(.init(activity: activity, duration: scaled, isLevel: false)))
     }
 
     /// Level HUD (volume, brightness, keyboard). Shown at once and updated in place on repeat

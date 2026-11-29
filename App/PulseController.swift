@@ -14,7 +14,12 @@ final class PulseController {
     private let prefs: ZenithPreferences
     private lazy var hud = HUDController(sink: coordinator)
     private lazy var nowPlaying = NowPlayingProvider(sink: coordinator)
-    private lazy var battery = BatteryProvider(sink: coordinator)
+    private lazy var battery: BatteryProvider = {
+        let b = BatteryProvider(sink: coordinator)
+        b.lowThreshold = { [prefs] in prefs.batteryLowThreshold }
+        b.playsSounds = { [prefs] in prefs.batterySounds }
+        return b
+    }()
     private lazy var privacy = PrivacyIndicatorProvider(sink: coordinator)
     private lazy var bluetooth = BluetoothDeviceProvider(sink: coordinator)
     private lazy var calendar: CalendarProvider = {

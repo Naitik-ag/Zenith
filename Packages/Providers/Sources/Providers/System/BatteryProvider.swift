@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import IOKit.ps
 import IslandCore
@@ -30,10 +31,11 @@ public enum BatteryEvent: Sendable, Equatable {
     case criticalResolved
     case lowPowerMode(Bool)
 
-    public static let lowThresholds = [20, 10]
     public static let criticalThreshold = 5
 
-    public static func events(from old: BatterySnapshot?, to new: BatterySnapshot) -> [BatteryEvent] {
+    /// `lowThreshold` is the user's "warn at" level (Settings); 10% always warns too.
+    public static func events(from old: BatterySnapshot?, to new: BatterySnapshot, lowThreshold: Int = 20) -> [BatteryEvent] {
+        let lowThresholds = Set([lowThreshold, 10]).filter { $0 > criticalThreshold }
         guard let old else {
             // First reading: only a critical level is worth saying anything about.
             return !new.isPluggedIn && new.percent <= criticalThreshold ? [.critical(new)] : []
@@ -67,6 +69,11 @@ public final class BatteryProvider {
     private var source: CFRunLoopSource?
     private var lowPowerObserver: NSObjectProtocol?
     private var last: BatterySnapshot?
+
+    /// Warn when the battery drops to this percentage (Settings › Live Activities › Battery).
+    public var lowThreshold: () -> Int = { 20 }
+    /// Play a short sound on plug-in and low battery.
+    public var playsSounds: () -> Bool = { false }
 
     public init(sink: ActivitySink) { self.sink = sink }
 
@@ -115,12 +122,19 @@ public final class BatteryProvider {
 
     private func refresh() {
         guard let snap = Self.read(), let sink else { return }
-        let events = BatteryEvent.events(from: last, to: snap)
+        let events = BatteryEvent.events(from: last, to: snap, lowThreshold: lowThreshold())
         last = snap
         for e in events { present(e, sink: sink) }
     }
 
     private func present(_ e: BatteryEvent, sink: ActivitySink) {
+        if playsSounds() {
+            switch e {
+            case .pluggedIn: NSSound(named: "Pop")?.play()
+            case .low, .critical: NSSound(named: "Funk")?.play()
+            default: break
+            }
+        }
         switch e {
         case .pluggedIn(let s):
             sink.peek(Activity(id: "battery.power", priority: .hud, title: s.isCharging ? "Charging" : "Plugged In",
@@ -129,7 +143,7 @@ public final class BatteryProvider {
         case .unplugged(let s):
             sink.peek(Activity(id: "battery.power", priority: .hud, title: "On Battery", subtitle: "\(s.percent)%",
                                symbol: Self.symbol(s.percent), progress: Double(s.percent) / 100,
-                               tint: s.percent <= 20 ? .red : nil), duration: .milliseconds(1800))
+                               tint: s.percent <= lowThreshold() ? .red : nil), duration: .milliseconds(1800))
         case .fullyCharged(let s):
             sink.peek(Activity(id: "battery.power", priority: .hud, title: "Fully Charged", subtitle: "\(s.percent)%",
                                symbol: "battery.100percent", progress: 1, tint: .green), duration: .milliseconds(2200))

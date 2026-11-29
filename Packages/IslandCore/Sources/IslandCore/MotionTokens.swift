@@ -78,3 +78,26 @@ public enum MotionTokens {
         }
     }
 }
+
+/// Alcove's "Animation speed": how quickly the island moves between states. Smooth is the tuned
+/// default; Fast shortens every spring and settles a little firmer; Instant is a near-cut that still
+/// moves enough (≈ 0.1 s, no overshoot) for the eye to follow where things went.
+public enum MotionSpeed: String, CaseIterable, Sendable {
+    case smooth, fast, instant
+
+    public func adjust(_ t: SpringToken) -> SpringToken {
+        switch self {
+        case .smooth: return t
+        case .fast: return SpringToken(response: t.response * 0.72, dampingRatio: min(1, t.dampingRatio + 0.08))
+        case .instant: return SpringToken(response: 0.12, dampingRatio: 1)
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .smooth: "Smooth"
+        case .fast: "Fast"
+        case .instant: "Snappy"
+        }
+    }
+}

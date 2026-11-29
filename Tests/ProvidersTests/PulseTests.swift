@@ -127,6 +127,13 @@ final class BatteryRuleTests: XCTestCase {
         XCTAssertEqual(BatteryEvent.events(from: s(50, plugged: true), to: s(50)), [.unplugged(s(50))])
     }
 
+    func testLowBatteryThresholdIsConfigurable() {
+        XCTAssertEqual(BatteryEvent.events(from: s(31), to: s(30), lowThreshold: 30), [.low(s(30))])
+        XCTAssertEqual(BatteryEvent.events(from: s(21), to: s(20), lowThreshold: 30), [])
+        XCTAssertEqual(BatteryEvent.events(from: s(11), to: s(10), lowThreshold: 30), [.low(s(10))]) // 10% always warns
+        XCTAssertEqual(BatteryEvent.events(from: s(11), to: s(10), lowThreshold: 10), [.low(s(10))])
+    }
+
     func testLowThresholdsFireOnceEach() {
         XCTAssertEqual(BatteryEvent.events(from: s(21), to: s(20)), [.low(s(20))])
         XCTAssertEqual(BatteryEvent.events(from: s(20), to: s(19)), [])

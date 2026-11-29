@@ -17,6 +17,13 @@ public final class ZenithPreferences {
     /// How long the pointer rests on the notch before the island opens (Alcove's "Hover duration").
     public var hoverDelayMs: Int { didSet { save(hoverDelayMs, "hoverDelayMs") } }
     public var showSideBubbles: Bool { didSet { save(showSideBubbles, "showSideBubbles") } }
+    /// Alcove's animation speed: Smooth (tuned default), Fast, Instant.
+    public var motionSpeed: MotionSpeed { didSet { save(motionSpeed.rawValue, "motionSpeed") } }
+    /// How long alerts (charging, AirPods, track changes) stay before the island settles, in seconds.
+    public var peekSeconds: Double { didSet { save(peekSeconds, "peekSeconds") } }
+    /// The capsule in the menu bar. Hidden, Settings is still in the island's right-click menu,
+    /// and opening Zenith again from Finder or Spotlight shows Settings.
+    public var showMenuBarIcon: Bool { didSet { save(showMenuBarIcon, "showMenuBarIcon") } }
     public var isPaused: Bool { didSet { save(isPaused, "isPaused") } }
     /// Experimental: put the windows in their own SkyLight space (private API, kill-switched).
     public var pinnedSpace: Bool { didSet { save(pinnedSpace, "pinnedSpace") } }
@@ -64,6 +71,9 @@ public final class ZenithPreferences {
     /// Hide the media activity while its own app is in front (you're already looking at it).
     public var hideMediaWhileSourceActive: Bool { didSet { save(hideMediaWhileSourceActive, "hideMediaWhileSourceActive") } }
     public var batteryEnabled: Bool { didSet { save(batteryEnabled, "batteryEnabled") } }
+    /// Warn at this battery percentage (10% and 5% always warn).
+    public var batteryLowThreshold: Int { didSet { save(batteryLowThreshold, "batteryLowThreshold") } }
+    public var batterySounds: Bool { didSet { save(batterySounds, "batterySounds") } }
     public var privacyIndicatorEnabled: Bool { didSet { save(privacyIndicatorEnabled, "privacyIndicatorEnabled") } }
     /// Off until the user turns it on: it triggers the Bluetooth permission prompt (§9).
     public var bluetoothDevicesEnabled: Bool { didSet { save(bluetoothDevicesEnabled, "bluetoothDevicesEnabled") } }
@@ -78,6 +88,9 @@ public final class ZenithPreferences {
         hapticsEnabled = Self.bool(defaults, "hapticsEnabled", true)
         hoverDelayMs = defaults.object(forKey: "hoverDelayMs") as? Int ?? 30
         showSideBubbles = Self.bool(defaults, "showSideBubbles", true)
+        motionSpeed = MotionSpeed(rawValue: defaults.string(forKey: "motionSpeed") ?? "") ?? .smooth
+        peekSeconds = defaults.object(forKey: "peekSeconds") as? Double ?? 2.0
+        showMenuBarIcon = Self.bool(defaults, "showMenuBarIcon", true)
         isPaused = Self.bool(defaults, "isPaused", false)
         pinnedSpace = Self.bool(defaults, "pinnedSpace", false)
         replaceSystemHUDs = Self.bool(defaults, "replaceSystemHUDs", true)
@@ -97,6 +110,8 @@ public final class ZenithPreferences {
         }
         hideMediaWhileSourceActive = Self.bool(defaults, "hideMediaWhileSourceActive", false)
         batteryEnabled = Self.bool(defaults, "batteryEnabled", true)
+        batteryLowThreshold = defaults.object(forKey: "batteryLowThreshold") as? Int ?? 20
+        batterySounds = Self.bool(defaults, "batterySounds", false)
         privacyIndicatorEnabled = Self.bool(defaults, "privacyIndicatorEnabled", true)
         bluetoothDevicesEnabled = Self.bool(defaults, "bluetoothDevicesEnabled", false)
         fileTrayEnabled = Self.bool(defaults, "fileTrayEnabled", true)

@@ -125,9 +125,9 @@ Henrik Ruscon, notarized) and its public changelog. ✅ = Zenith has it, ◐ = p
 | Surface | Notch-matched island, pill for notchless displays, all/main/selected/built-in display, Duo mode | ✅ notch, pill, display modes · ○ Duo (two islands on one screen) → M6 |
 | Surface | Notch width/height/offset tuning, force simulated notch, contrast outline | ○ → M3 (Settings › Display) |
 | Surface | Appearance styles: glass, frosted, progressive blur, stylized; accent/colored/monochrome/white | ○ → M3 (black stays default; one material + accent styles) |
-| Motion | "Natural movement", speed Smooth/Fast/Instant, HUD overshoot | ✅ springs + 1:1 gestures, HUD overshoot · ○ speed setting |
-| Behaviour | Expand on hover, hover duration, tap to expand, peek duration, quick peek, idle activity + idle duration | ✅ hover/click · ○ durations as settings, idle activity → M3 |
-| Behaviour | Hide in full screen, hide in Mission Control, hide while gaming, hide from screen capture, haptics, launch at login, hide menu bar icon | ✅ full screen, capture, haptics · ○ Mission Control, gaming, launch at login, hide icon → M3 |
+| Motion | "Natural movement", speed Smooth/Fast/Instant, HUD overshoot | ✅ springs + 1:1 gestures, HUD overshoot, speed setting ([ADR 0010](docs/decisions/0010-behaviour-settings.md)) |
+| Behaviour | Expand on hover, hover duration, tap to expand, peek duration, quick peek, idle activity + idle duration | ✅ hover/click, hover delay, alert (peek) duration · ○ idle activity |
+| Behaviour | Hide in full screen, hide in Mission Control, hide while gaming, hide from screen capture, haptics, launch at login, hide menu bar icon | ✅ full screen, capture, haptics, launch at login, hide icon · ○ Mission Control, gaming |
 | Gestures | Swipe to cycle / dismiss activity, swipe to toggle open, swipe horizontally to skip media | ✅ all |
 | Now Playing | Artwork, controls, scrubber, podcasts and live indicators, explicit badge | ✅ incl. podcast ±15/30 and explicit badge |
 | Now Playing | Live waveform from real audio (audio capture permission), compact waveform toggle | ✅ opt-in Core Audio tap, 0.67% CPU ([ADR 0006](docs/decisions/0006-now-playing-extras.md)) |
@@ -136,7 +136,7 @@ Henrik Ruscon, notarized) and its public changelog. ✅ = Zenith has it, ◐ = p
 | Now Playing | Hide while the source app is frontmost, hide title extras ("– Remastered") | ✅ both (Settings) |
 | HUDs | Volume, brightness, keyboard backlight replacing the system HUD | ✅ (needs Accessibility) |
 | HUDs | Style options: show/hide percentage, label, symbol, device name, decibels; link settings between HUDs; BetterDisplay volume | ✅ colour (white/accent/coloured), glow, gradient, label (name/device/none), value (none/%/dB), overshoot bounce, linked or per-HUD, live preview in Settings · ○ BetterDisplay |
-| Battery | Charging, low battery threshold + warning, low power mode, sounds | ✅ events · ○ threshold setting, sounds |
+| Battery | Charging, low battery threshold + warning, low power mode, sounds | ✅ events, threshold setting (10/20/30%), sounds |
 | Devices | AirPods/headphones connect with battery, 3D device animations | ✅ peek + battery (opt-in) · ○ device art |
 | Focus | Focus mode activity (DND, Sleep, Work, Personal, Driving, Fitness, Gaming, Mindfulness, Reading) | ○ → M4 (needs a reliable no-FDA method, §3.2) |
 | Calendar | Calendar live activity, month view, event indicators, calendar colours, all-day, sound, time-to-leave (location: walking/driving/transit) | ✅ countdown activity, start peek with Join, month view with event dots and day hover, calendar colours, all-day, sound, calendar choice ([ADR 0008](docs/decisions/0008-calendar.md)) · ○ time-to-leave (needs location) |
