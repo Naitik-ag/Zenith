@@ -15,7 +15,16 @@ with AppKit and Core Animation. There's no Electron, no web view, and no telemet
   <img src="docs/images/volume-hud.png" width="420" alt="Volume HUD under the notch: speaker glyph, level bar and 62">
 </p>
 
-> **Status: early development (M2 of 6).** It works and is fast, but there are no signed releases yet. To try it, build it from source (below).
+> **Status: public beta (0.1.0).** Download it from [Releases](https://github.com/Redfox-OSS/Zenith/releases), or build it from source (below).
+
+## Install
+
+1. Download `Zenith-<version>.dmg` from the [latest release](https://github.com/Redfox-OSS/Zenith/releases/latest).
+2. Open it and drag **Zenith** into **Applications**.
+3. Open Zenith from Applications. It lives in the menu bar (the capsule icon) and in the notch; there's no Dock icon.
+
+Zenith needs a MacBook with a notch for the full effect. On other Macs it draws a small island in the middle of the menu bar.
+Requires macOS 15 Sequoia or later. Each release lists the SHA-256 of its disk image.
 
 ## Features
 
