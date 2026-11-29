@@ -425,6 +425,39 @@ struct PageTabs: View {
     }
 }
 
+/// One button in the camera band that switches between Home and the file tray: the tray (with
+/// its count) while on Home, a house while on the tray. Two tabs don't fit beside the camera.
+struct PageToggle: View {
+    let page: PanelPage
+    let count: Int
+    let onSelect: (PanelPage) -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let toTray = page == .home
+        Button { onSelect(toTray ? .tray : .home) } label: {
+            HStack(spacing: 3) {
+                Image(systemName: toTray ? (count > 0 ? "tray.full.fill" : "tray.fill") : "house.fill")
+                    .contentTransition(.symbolEffect(.replace))
+                if toTray, count > 0 {
+                    Text("\(count)").font(IslandTokens.Font.grid)
+                }
+            }
+            .font(IslandTokens.Glyph.small)
+            .foregroundStyle(hovering ? IslandTokens.Color.primary : IslandTokens.Color.secondary)
+            .padding(.horizontal, 5)
+            .frame(minWidth: IslandTokens.hitTarget, minHeight: IslandTokens.hitTarget - 4)
+            .background(Capsule().fill(Color.white.opacity(hovering ? 0.14 : 0.08)))
+            .contentShape(Capsule())
+            .fixedSize()
+        }
+        .buttonStyle(PressScaleStyle())
+        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
+        .help(toTray ? "File tray" : "Home")
+        .accessibilityLabel(toTray ? (count > 0 ? "File tray, \(count) items" : "File tray") : "Back to Home")
+    }
+}
+
 @MainActor
 func announce(_ text: String) {
     NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,

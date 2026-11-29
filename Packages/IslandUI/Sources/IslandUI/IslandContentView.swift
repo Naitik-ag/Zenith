@@ -115,15 +115,15 @@ public struct IslandContentView: View {
 
     /// Panel sizes (below the camera row): as small as the content allows (PLAN.md §5, "minimal").
     public static func panelSize(for result: ArbiterResult, page: PanelPage = .home, notchHeight h: CGFloat) -> CGSize {
-        if page == .tray { return CGSize(width: 384, height: h + TrayMetrics.height) }
+        if page == .tray { return CGSize(width: PanelMetrics.width, height: h + TrayMetrics.height) }
         let others = !(result.bubbles.isEmpty && result.waiting.isEmpty)
         let extra: CGFloat = others ? PanelMetrics.othersWidth + IslandTokens.Space.l : 0
         // Media and the idle calendar share one footprint (Alcove's ≈ 360 × 185 including the camera band).
-        guard let primary = result.livePrimary else { return CGSize(width: 384, height: h + 148) }
+        guard let primary = result.livePrimary else { return CGSize(width: PanelMetrics.width, height: h + 148) }
         if primary.media != nil {
-            return CGSize(width: 384, height: h + 148 + (ZenithPreferences.shared.playerVolumeSlider ? MediaCard.volumeRowHeight : 0))
+            return CGSize(width: PanelMetrics.width, height: h + 148 + (ZenithPreferences.shared.playerVolumeSlider ? MediaCard.volumeRowHeight : 0))
         }
-        return CGSize(width: 384 + extra, height: h + 84)
+        return CGSize(width: PanelMetrics.width + extra, height: h + 84)
     }
 
     public var body: some View {
@@ -159,6 +159,10 @@ public struct IslandContentView: View {
 enum PanelMetrics {
     static let inset = IslandTokens.Space.l + 4      // 20: side and bottom padding inside the panel
     static let othersWidth: CGFloat = 176
+    /// Wide enough that each side of the camera band holds the time, or the tray switch and the battery.
+    static let width: CGFloat = 440
+    /// The band's side padding (tighter than the body's: the ears are narrow).
+    static let bandInset: CGFloat = 14
 }
 
 /// Peek: one line under the camera (level HUDs use the ears instead, see `LevelEarsView`).
@@ -212,29 +216,40 @@ struct ExpandedPanelView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // The camera row stays pure black; only the ears carry anything.
+            // The camera row stays pure black; only the ears carry anything. Each side is held to the
+            // space beside the camera: anything wider would slide under the housing and vanish.
+            let ear = max(0, (metrics.expandedSize.width - metrics.notchWidth) / 2 - PanelMetrics.bandInset)
             HStack(spacing: 0) {
-                if let level = model.inlineLevel?.level {
-                    InlineLevelView(level: level, tint: model.inlineLevel?.tint, style: ZenithPreferences.shared.hudStyle(for: level.kind))
-                        .frame(width: max(0, (metrics.expandedSize.width - metrics.notchWidth) / 2 - PanelMetrics.inset - IslandTokens.Space.s))
-                        .padding(.leading, PanelMetrics.inset)
+                Group {
+                    if let level = model.inlineLevel?.level {
+                        InlineLevelView(level: level, tint: model.inlineLevel?.tint, style: ZenithPreferences.shared.hudStyle(for: level.kind))
+                            .transition(.opacity)
+                    } else {
+                        HStack(spacing: IslandTokens.Space.s) {
+                            ClockBadge()
+                            if model.showsPageTabs {
+                                PageToggle(page: model.page, count: model.shelf.files.count, onSelect: model.onPageChange)
+                            }
+                        }
                         .transition(.opacity)
-                } else {
-                    ClockBadge()
-                        .padding(.leading, PanelMetrics.inset)
-                        .transition(.opacity)
+                    }
                 }
-                Spacer()
-                if model.showsPageTabs {
-                    PageTabs(page: model.page, count: model.shelf.files.count, onSelect: model.onPageChange)
-                        .padding(.trailing, model.battery == nil ? PanelMetrics.inset - 6 : IslandTokens.Space.s)
-                        .transition(.opacity)
+                .frame(width: ear, alignment: .leading)
+                .clipped()
+                .padding(.leading, PanelMetrics.bandInset)
+                Spacer(minLength: 0)
+                HStack(spacing: 4) {
+                    if let b = model.battery {
+                        // The percentage gives way first if a narrow ear can't hold everything.
+                        ViewThatFits(in: .horizontal) {
+                            BatteryBadge(battery: b)
+                            BatteryBadge(battery: b, showsPercent: false)
+                        }
+                    }
                 }
-                if let b = model.battery {
-                    BatteryBadge(battery: b)
-                        .padding(.trailing, PanelMetrics.inset)
-                        .transition(.opacity)
-                }
+                .frame(width: ear, alignment: .trailing)
+                .padding(.trailing, PanelMetrics.bandInset)
+                .clipped()
             }
             .frame(height: metrics.notchHeight)
             .animation(.easeOut(duration: 0.15), value: model.inlineLevel == nil)
@@ -480,6 +495,7 @@ struct ClockBadge: View {
 /// only have quarter steps). Green with a bolt while charging, red at 20% and below.
 struct BatteryBadge: View {
     let battery: BatteryLevel
+    var showsPercent = true
 
     private var fill: Color {
         if battery.charging { return Color(ActivityTint.green) }
@@ -489,10 +505,13 @@ struct BatteryBadge: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            Text("\(battery.percent)%")
-                .font(IslandTokens.Font.compact)
-                .contentTransition(.numericText())
-                .foregroundStyle(battery.charging ? fill : IslandTokens.Color.primary)
+            if showsPercent {
+                Text("\(battery.percent)%")
+                    .font(IslandTokens.Font.compact)
+                    .contentTransition(.numericText())
+                    .foregroundStyle(battery.charging ? fill : IslandTokens.Color.primary)
+                    .fixedSize()
+            }
             HStack(spacing: 1) {
                 ZStack(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 3.5, style: .continuous)
