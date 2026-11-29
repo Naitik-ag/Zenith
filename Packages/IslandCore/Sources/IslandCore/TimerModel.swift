@@ -14,28 +14,70 @@ public enum TimerRules {
     }
 }
 
+/// The lengths a Pomodoro cycle uses. Classic is 4 × 25 minutes with 5-minute breaks, then 15.
+public struct PomodoroPlan: Equatable, Hashable, Sendable {
+    public var focus: Int
+    public var shortBreak: Int
+    public var longBreak: Int
+    public var rounds: Int
+
+    public init(focus: Int, shortBreak: Int, longBreak: Int, rounds: Int) {
+        self.focus = focus
+        self.shortBreak = shortBreak
+        self.longBreak = longBreak
+        self.rounds = rounds
+    }
+
+    public static let focusRange = 5...120
+    public static let shortBreakRange = 1...30
+    public static let longBreakRange = 5...60
+    public static let roundsRange = 1...8
+
+    public static let classic = PomodoroPlan(focus: 25, shortBreak: 5, longBreak: 15, rounds: 4)
+    public static let deepWork = PomodoroPlan(focus: 50, shortBreak: 10, longBreak: 30, rounds: 3)
+    public static let sprint = PomodoroPlan(focus: 15, shortBreak: 3, longBreak: 10, rounds: 4)
+
+    /// Named presets, in menu order; anything else is "Custom".
+    public static let presets: [(name: String, plan: PomodoroPlan)] = [("Classic", .classic), ("Deep Work", .deepWork), ("Sprint", .sprint)]
+    public var presetName: String? { Self.presets.first { $0.plan == self }?.name }
+
+    /// Every value inside its range, so a hand-edited default can't make a 0-minute phase.
+    public var clamped: PomodoroPlan {
+        PomodoroPlan(focus: focus.clamped(to: Self.focusRange), shortBreak: shortBreak.clamped(to: Self.shortBreakRange),
+                     longBreak: longBreak.clamped(to: Self.longBreakRange), rounds: rounds.clamped(to: Self.roundsRange))
+    }
+
+    /// VoiceOver: "25-minute focus, 5-minute breaks, 4 rounds".
+    public var spokenSummary: String {
+        "\(focus)-minute focus, \(shortBreak)-minute breaks, \(rounds) round\(rounds == 1 ? "" : "s")"
+    }
+
+    /// "25 / 5 min · 4 rounds"
+    public var summary: String { "\(focus) / \(shortBreak) min · \(rounds) round\(rounds == 1 ? "" : "s")" }
+}
+
+extension Comparable {
+    func clamped(to r: ClosedRange<Self>) -> Self { min(max(self, r.lowerBound), r.upperBound) }
+}
+
 public enum PomodoroPhase: Equatable, Sendable {
     case focus(round: Int)
     case shortBreak(afterRound: Int)
     case longBreak
 
-    public static let rounds = 4
-    public static let focusMinutes = 25
-    public static let shortBreakMinutes = 5
-    public static let longBreakMinutes = 15
-
-    public var minutes: Int {
+    public func minutes(in plan: PomodoroPlan) -> Int {
         switch self {
-        case .focus: Self.focusMinutes
-        case .shortBreak: Self.shortBreakMinutes
-        case .longBreak: Self.longBreakMinutes
+        case .focus: plan.focus
+        case .shortBreak: plan.shortBreak
+        case .longBreak: plan.longBreak
         }
     }
 
-    /// Four focus rounds with short breaks between, then a long break, then round 1 again.
-    public var next: PomodoroPhase {
+    /// `rounds` focus rounds with short breaks between, then a long break, then round 1 again.
+    /// A one-round plan goes focus, long break, focus.
+    public func next(in plan: PomodoroPlan) -> PomodoroPhase {
         switch self {
-        case .focus(let r): r >= Self.rounds ? .longBreak : .shortBreak(afterRound: r)
+        case .focus(let r): r >= plan.rounds ? .longBreak : .shortBreak(afterRound: r)
         case .shortBreak(let r): .focus(round: r + 1)
         case .longBreak: .focus(round: 1)
         }
@@ -51,9 +93,9 @@ public enum PomodoroPhase: Equatable, Sendable {
         }
     }
 
-    public var subtitle: String {
+    public func subtitle(in plan: PomodoroPlan) -> String {
         switch self {
-        case .focus(let r): "Round \(r) of \(Self.rounds)"
+        case .focus(let r): plan.rounds == 1 ? "\(plan.focus) min focus" : "Round \(r) of \(plan.rounds)"
         case .shortBreak: "Stretch, look away"
         case .longBreak: "Take a real break"
         }

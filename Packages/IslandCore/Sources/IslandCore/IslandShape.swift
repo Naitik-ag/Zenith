@@ -41,6 +41,9 @@ public struct IslandShapeSpec: Sendable, Equatable {
 /// Shape tokens from PLAN.md §5.2, resolved against the actual notch.
 public struct IslandLayout: Sendable, Equatable {
     public var notch: NotchGeometry
+    /// Width of each compact ear for what the primary activity shows (both ears match, so the
+    /// island stays centred on the camera). Sized by `compactEar(fittingText:)`.
+    public var compactEar: CGFloat = IslandLayout.compactEarWidth
 
     /// Shoulder radius once the island grows out of the notch (§5.2).
     public static let shoulderRadius: CGFloat = 6
@@ -48,8 +51,21 @@ public struct IslandLayout: Sendable, Equatable {
     /// dormant shape sits entirely inside the camera housing and can never show a black speck
     /// in the menu bar. (A continuous corner with r=10 on a 32pt-tall body is the largest that fits.)
     public static let dormantCornerRadius: CGFloat = 10
-    /// Width of each compact "ear" either side of the camera for the primary activity.
+    /// Smallest width of each compact "ear" either side of the camera (a glyph fits in 40 pt).
     public static let compactEarWidth: CGFloat = 40
+    /// Text in an ear keeps this far from the camera housing. The notch's sides are straight at
+    /// mid-height on every MacBook (13" to 16"), so a fixed gap clears the camera on all of them.
+    public static let earInnerPad: CGFloat = 8
+    /// …and this far from the island's rounded outer edge (`compactCornerRadius` is 10).
+    public static let earOuterPad: CGFloat = 10
+    /// Long text (a script's custom status) truncates rather than stretching across the menu bar.
+    public static let maxCompactEar: CGFloat = 100
+    /// The ear width that fits `textWidth` points of text (plus 1 pt so Core Text never truncates
+    /// on rounding). On a notch it adds both paddings; inside a pill there's no camera to clear.
+    public static func compactEar(fittingText textWidth: CGFloat, onNotch: Bool = true) -> CGFloat {
+        let pads = onNotch ? earInnerPad + earOuterPad : 0
+        return min(maxCompactEar, max(compactEarWidth, ceil(textWidth) + 1 + pads))
+    }
     public static let compactCornerRadius: CGFloat = 10
     public static let peekExtraHeight: CGFloat = 24
     public static let peekMinWidth: CGFloat = 320
@@ -57,9 +73,9 @@ public struct IslandLayout: Sendable, Equatable {
     public static let bubbleGap: CGFloat = 6
 
     /// On a notch the ears sit either side of the camera; on a pill there's no camera, so content
-    /// goes inside the pill and it doesn't need to grow.
+    /// goes inside the pill, which only grows when the content is wider than it.
     public var compactWidth: CGFloat {
-        notch.kind == .notch ? notch.width + 2 * Self.compactEarWidth : notch.width
+        notch.kind == .notch ? notch.width + 2 * compactEar : max(notch.width, 2 * compactEar + 12)
     }
 
     public var bubbleDiameter: CGFloat { max(16, notch.height - 6) }

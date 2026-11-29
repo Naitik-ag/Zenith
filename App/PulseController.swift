@@ -33,6 +33,7 @@ final class PulseController {
     private lazy var timers: TimerProvider = {
         let t = TimerProvider(sink: coordinator)
         t.playsSounds = { [prefs] in prefs.timerSounds }
+        t.plan = { [prefs] in prefs.pomodoroPlan }
         return t
     }()
     private lazy var downloads = DownloadsProvider(sink: coordinator)
@@ -351,6 +352,9 @@ final class PulseController {
     /// Debug/screenshot aid (`-ZenithKeepAwake <minutes>`, 0 = until turned off).
     func startKeepAwake(minutes: Int) { keepAwake.start(for: minutes > 0 ? .seconds(minutes * 60) : nil) }
 
+    /// Opens Settings on the Utilities page (set by the app).
+    var openUtilitiesSettings: (() -> Void)?
+
     /// Timer and Pomodoro submenus (menu bar and the island's right-click menu).
     func timerMenuItems() -> [NSMenuItem] {
         let t = timers
@@ -370,11 +374,28 @@ final class PulseController {
 
         let pomoMenu = NSMenu()
         if let phase = t.phase {
-            pomoMenu.addItem(NSMenuItem.sectionHeader(title: "\(phase.title) · \(phase.subtitle)"))
+            pomoMenu.addItem(NSMenuItem.sectionHeader(title: "\(phase.title) · \(phase.subtitle(in: t.phasePlan))"))
             pomoMenu.addItem(ClosureMenuItem(phase.isBreak ? "Skip Break" : "Skip to Break") { t.skipPhase() })
             pomoMenu.addItem(ClosureMenuItem("Stop") { t.stopPomodoro() })
         } else {
-            pomoMenu.addItem(ClosureMenuItem("Start 25-Minute Focus") { t.startPomodoro() })
+            let current = prefs.pomodoroPlan
+            pomoMenu.addItem(ClosureMenuItem("Start \(current.focus)-Minute Focus") { t.startPomodoro() })
+            pomoMenu.addItem(.separator())
+            pomoMenu.addItem(NSMenuItem.sectionHeader(title: "Lengths"))
+            // Picking a preset saves it as the plan and starts it; the checkmark is the saved plan.
+            for (name, plan) in PomodoroPlan.presets {
+                let item = ClosureMenuItem("Start \(name) (\(plan.focus) / \(plan.shortBreak) min)") { [prefs] in
+                    prefs.pomodoroPlan = plan
+                    t.startPomodoro()
+                }
+                item.state = plan == current ? .on : .off
+                pomoMenu.addItem(item)
+            }
+            if let open = openUtilitiesSettings {
+                let custom = ClosureMenuItem(current.presetName == nil ? "Custom (\(current.focus) / \(current.shortBreak) min)…" : "Custom Lengths…") { open() }
+                custom.state = current.presetName == nil ? .on : .off
+                pomoMenu.addItem(custom)
+            }
         }
         let pomo = NSMenuItem(title: "Pomodoro", action: nil, keyEquivalent: "")
         pomo.image = NSImage(systemSymbolName: "brain.head.profile", accessibilityDescription: nil)

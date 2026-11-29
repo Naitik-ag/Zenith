@@ -5,6 +5,14 @@ import SwiftUI
 
 // MARK: - Window
 
+/// Lets a menu open Settings on a given page ("Custom Lengths…" → Utilities).
+@MainActor @Observable
+public final class SettingsRouter {
+    public static let shared = SettingsRouter()
+    /// A `SettingsPage` raw value; consumed by the window as it switches.
+    public var requested: String?
+}
+
 /// The Settings window (PLAN.md §3.6): a System Settings–style sidebar of focused pages, each
 /// opening with a header that says what it's for. Pages are short enough to read at a glance;
 /// long explanations live in the row's second line, not in paragraphs.
@@ -20,7 +28,9 @@ public struct SettingsView: View {
         self.version = version
         self.pulse = pulse
         // Debug/screenshot aid: `-ZenithSettingsTab appearance` opens on that page.
-        _page = State(initialValue: SettingsPage(rawValue: UserDefaults.standard.string(forKey: "ZenithSettingsTab") ?? "") ?? .general)
+        let start = SettingsRouter.shared.requested ?? UserDefaults.standard.string(forKey: "ZenithSettingsTab") ?? ""
+        SettingsRouter.shared.requested = nil
+        _page = State(initialValue: SettingsPage(rawValue: start) ?? .general)
     }
 
     public var body: some View {
@@ -51,6 +61,11 @@ public struct SettingsView: View {
         .frame(width: 860, height: 660)
         .onAppear(perform: refresh)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+        .onChange(of: SettingsRouter.shared.requested) { _, r in
+            guard let r else { return }
+            SettingsRouter.shared.requested = nil
+            if let p = SettingsPage(rawValue: r) { page = p }
+        }
         .environment(status)
     }
 
@@ -792,6 +807,8 @@ struct UtilitiesPage: View {
                 Text("Time")
             }
 
+            PomodoroSection(plan: $prefs.pomodoroPlan)
+
             Section("Files") {
                 FeatureToggle(symbol: "arrow.down.circle.fill", color: .blue, isOn: $prefs.downloadsEnabled, title: "Download progress", subtitle: "Downloads into your Downloads folder from Safari, Chrome and other browsers.")
                 FeatureToggle(symbol: "tray.fill", color: .mint, isOn: $prefs.fileTrayEnabled, title: "File tray", subtitle: "Drag files to the notch to keep them; drag them out into any app.")
@@ -803,6 +820,88 @@ struct UtilitiesPage: View {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Pomodoro lengths: a preset, or any focus/break/rounds combination.
+struct PomodoroSection: View {
+    @Binding var plan: PomodoroPlan
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var preset: Binding<String> {
+        Binding(get: { plan.presetName ?? "Custom" },
+                set: { name in if let p = PomodoroPlan.presets.first(where: { $0.name == name }) { plan = p.plan } })
+    }
+
+    var body: some View {
+        Section {
+            Picker(selection: preset) {
+                ForEach(PomodoroPlan.presets, id: \.name) { p in
+                    Text(p.name).tag(p.name)
+                }
+                if plan.presetName == nil {
+                    Divider()
+                    Text("Custom").tag("Custom")
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Preset")
+                    Text(plan.summary)
+                        .font(.callout)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText(value: Double(plan.focus)))
+                }
+            }
+            .accessibilityLabel("Pomodoro preset")
+            .accessibilityHint(plan.spokenSummary)
+            MinutesStepper(title: "Focus", value: $plan.focus, range: PomodoroPlan.focusRange, step: 5)
+            MinutesStepper(title: "Short break", value: $plan.shortBreak, range: PomodoroPlan.shortBreakRange, step: 1)
+            MinutesStepper(title: "Long break", value: $plan.longBreak, range: PomodoroPlan.longBreakRange, step: 5)
+            MinutesStepper(title: "Rounds before a long break", value: $plan.rounds, range: PomodoroPlan.roundsRange, step: 1, unit: .rounds)
+        } header: {
+            Text("Pomodoro")
+        } footer: {
+            Text("Changes apply from the next phase. Start one from the menu bar or the island's right-click menu.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: plan)
+    }
+}
+
+/// A labelled stepper: the value in tabular figures, then the arrows, so the arrows share the
+/// right-hand column with the picker above (as in System Settings).
+struct MinutesStepper: View {
+    enum Unit { case minutes, rounds }
+    let title: String
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    let step: Int
+    var unit: Unit = .minutes
+
+    private var text: String {
+        switch unit {
+        case .minutes: "\(value) min"
+        case .rounds: "\(value) round\(value == 1 ? "" : "s")"
+        }
+    }
+    private var spoken: String { unit == .minutes ? "\(value) minute\(value == 1 ? "" : "s")" : text }
+
+    var body: some View {
+        LabeledContent(title) {
+            HStack(spacing: 8) {
+                Text(text)
+                    .monospacedDigit()
+                    .contentTransition(.numericText(value: Double(value)))
+                    .accessibilityHidden(true)
+                Stepper(title, value: Binding(get: { value }, set: { value = min(max($0, range.lowerBound), range.upperBound) }),
+                        in: range, step: step)
+                    .labelsHidden()
+                    .accessibilityLabel(title)
+                    .accessibilityValue(spoken)
             }
         }
     }

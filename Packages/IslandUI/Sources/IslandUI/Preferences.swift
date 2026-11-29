@@ -102,6 +102,15 @@ public final class ZenithPreferences {
     public var downloadsEnabled: Bool { didSet { save(downloadsEnabled, "downloadsEnabled") } }
     /// A sound when a timer ends or a Pomodoro phase changes.
     public var timerSounds: Bool { didSet { save(timerSounds, "timerSounds") } }
+    /// Pomodoro lengths (Classic 25/5/15 × 4 until changed in Settings › Utilities).
+    public var pomodoroPlan: PomodoroPlan {
+        didSet {
+            save(pomodoroPlan.focus, "pomodoroFocus")
+            save(pomodoroPlan.shortBreak, "pomodoroShortBreak")
+            save(pomodoroPlan.longBreak, "pomodoroLongBreak")
+            save(pomodoroPlan.rounds, "pomodoroRounds")
+        }
+    }
     /// The local Activity API socket (scripts, the `zenith` CLI, Claude Code hooks).
     public var activityAPIEnabled: Bool { didSet { save(activityAPIEnabled, "activityAPIEnabled") } }
     /// A sound when a Claude Code turn finishes.
@@ -158,6 +167,11 @@ public final class ZenithPreferences {
         hourlyChime = Self.bool(defaults, "hourlyChime", false)
         downloadsEnabled = Self.bool(defaults, "downloadsEnabled", true)
         timerSounds = Self.bool(defaults, "timerSounds", true)
+        let c = PomodoroPlan.classic
+        pomodoroPlan = PomodoroPlan(focus: Self.int(defaults, "pomodoroFocus", c.focus),
+                                    shortBreak: Self.int(defaults, "pomodoroShortBreak", c.shortBreak),
+                                    longBreak: Self.int(defaults, "pomodoroLongBreak", c.longBreak),
+                                    rounds: Self.int(defaults, "pomodoroRounds", c.rounds)).clamped
         activityAPIEnabled = Self.bool(defaults, "activityAPIEnabled", true)
         claudeDoneSound = Self.bool(defaults, "claudeDoneSound", false)
         focusEnabled = Self.bool(defaults, "focusEnabled", false)
@@ -172,6 +186,11 @@ public final class ZenithPreferences {
     }
 
     private func save(_ value: Any, _ key: String) { defaults.set(value, forKey: key) }
+
+    /// `integer(forKey:)` also accepts "25" strings (launch arguments, `defaults write -string`).
+    private static func int(_ d: UserDefaults, _ key: String, _ fallback: Int) -> Int {
+        d.object(forKey: key) == nil ? fallback : d.integer(forKey: key)
+    }
 
     /// `bool(forKey:)` also accepts "YES"/"1" strings (launch arguments, `defaults write -string`).
     private static func bool(_ d: UserDefaults, _ key: String, _ fallback: Bool) -> Bool {

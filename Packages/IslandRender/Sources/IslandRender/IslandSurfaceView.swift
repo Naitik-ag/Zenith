@@ -126,6 +126,29 @@ public final class IslandSurfaceView: NSView {
         layoutMaterial()
     }
 
+    /// The ears changed width for new compact content: rebuild every grown state (they all start
+    /// from the compact width) and re-lay the ears. The caller morphs and re-places the bubbles.
+    /// `token`: spring the ear contents to their new places with the shape (nil snaps: Reduce Motion,
+    /// or the ears aren't showing).
+    public func setCompactEar(layout newLayout: IslandLayout, token: SpringToken?) {
+        layout = newLayout
+        for state in [IslandState.compact, .peek, .expanded] {
+            let spec = layout.spec(for: state)
+            specs[state] = spec
+            paths[state] = IslandPathBuilder.path(for: spec, centerX: centerX)
+        }
+        let begin = CACurrentMediaTime()
+        layoutCompact(spring: token.map { t in { [unowned self] from, to in
+            self.springAnimation("position", from: NSValue(point: from), to: NSValue(point: to), token: t, velocity: 0, begin: begin)
+        } })
+    }
+
+    /// Ear text width for an activity (nil: a glyph or the bars, which fit the minimum ear).
+    static func compactTextWidth(for activity: Activity?) -> CGFloat? {
+        guard let a = activity, a.media == nil, let t = a.trailingText else { return nil }
+        return CompactContentLayer.textWidth(t)
+    }
+
     /// Paths are built once per layout; a morph never builds a path for a state target.
     private func rebuildCache() {
         for s in IslandState.allCases {
@@ -406,13 +429,13 @@ public final class IslandSurfaceView: NSView {
         CATransaction.commit()
     }
 
-    private func layoutCompact() {
+    private func layoutCompact(spring: ((CGPoint, CGPoint) -> CAAnimation)? = nil) {
         let w = layout.compactWidth
         let h = layout.notch.height
         compact.anchorPoint = CGPoint(x: 0.5, y: 0)
         compact.bounds = CGRect(x: 0, y: 0, width: w, height: h)
         compact.position = .zero
-        compact.layout(width: w, height: h, earWidth: layout.notch.kind == .notch ? IslandLayout.compactEarWidth : nil)
+        compact.layout(width: w, height: h, earWidth: layout.compactEar, onNotch: layout.notch.kind == .notch, spring: spring)
     }
 
     public func setBubbles(_ activities: [Activity], visible: Bool, delay: CFTimeInterval = 0) {

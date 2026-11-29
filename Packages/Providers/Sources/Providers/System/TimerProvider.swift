@@ -23,9 +23,13 @@ public final class TimerProvider {
     // Pomodoro
     public private(set) var phase: PomodoroPhase?
     private var phaseEnds: Date?
+    /// The plan the running phase was started with (its length and "Round 2 of 4" come from it).
+    public private(set) var phasePlan: PomodoroPlan = .classic
 
     private var tick: Task<Void, Never>?
     public var playsSounds: () -> Bool = { true }
+    /// The user's Pomodoro lengths, read when each phase starts (a change applies from the next one).
+    public var plan: () -> PomodoroPlan = { .classic }
     public var onChange: () -> Void = {}
 
     public init(sink: ActivitySink) { self.sink = sink }
@@ -61,8 +65,10 @@ public final class TimerProvider {
     // MARK: - Pomodoro
 
     public func startPomodoro() {
+        let plan = plan().clamped
+        phasePlan = plan
         phase = .focus(round: 1)
-        phaseEnds = Date().addingTimeInterval(TimeInterval(PomodoroPhase.focusMinutes * 60))
+        phaseEnds = Date().addingTimeInterval(TimeInterval(plan.focus * 60))
         changed()
     }
 
@@ -135,8 +141,8 @@ public final class TimerProvider {
                 advance(from: p, announce: true)
                 return
             }
-            let total = TimeInterval(p.minutes * 60)
-            var a = Activity(id: Self.pomodoroID, priority: .ambient, title: p.title, subtitle: p.subtitle,
+            let total = TimeInterval(p.minutes(in: phasePlan) * 60)
+            var a = Activity(id: Self.pomodoroID, priority: .ambient, title: p.title, subtitle: p.subtitle(in: phasePlan),
                              symbol: p.isBreak ? "cup.and.saucer.fill" : "brain.head.profile",
                              trailingText: TimerRules.label(remaining: remaining), progress: 1 - remaining / total,
                              tint: p.isBreak ? .green : .red)
@@ -146,13 +152,16 @@ public final class TimerProvider {
     }
 
     private func advance(from p: PomodoroPhase, announce: Bool) {
-        let next = p.next
+        let plan = plan().clamped
+        let next = p.next(in: plan)
+        let minutes = next.minutes(in: plan)
+        phasePlan = plan
         phase = next
-        phaseEnds = Date().addingTimeInterval(TimeInterval(next.minutes * 60))
+        phaseEnds = Date().addingTimeInterval(TimeInterval(minutes * 60))
         if announce {
             sink?.peek(Activity(id: "pomodoro.change", priority: .hud, title: next.title,
-                                subtitle: "\(next.minutes) min", symbol: next.isBreak ? "cup.and.saucer.fill" : "brain.head.profile",
-                                trailingText: "\(next.minutes) min", tint: next.isBreak ? .green : .red), duration: .milliseconds(3000))
+                                subtitle: "\(minutes) min", symbol: next.isBreak ? "cup.and.saucer.fill" : "brain.head.profile",
+                                trailingText: "\(minutes) min", tint: next.isBreak ? .green : .red), duration: .milliseconds(3000))
             sound("Glass")
         }
         changed()

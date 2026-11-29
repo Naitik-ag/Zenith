@@ -38,6 +38,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if state == .expanded { self?.pulse.panelOpened() }
         }
         coordinator.start()
+        pulse.openUtilitiesSettings = { [weak self] in
+            SettingsRouter.shared.requested = "utilities"
+            self?.showSettings()
+        }
         if !defaults.bool(forKey: "ZenithNoProviders") { pulse.start() } // isolates the bare surface in measurements
         coordinator.setShowsOutline(defaults.bool(forKey: "ZenithOutline"))
         coordinator.setAllowsCapture(defaults.bool(forKey: "ZenithAllowCapture"))

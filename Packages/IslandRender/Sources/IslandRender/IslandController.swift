@@ -245,6 +245,7 @@ public final class ScreenIsland {
     public func activitiesChanged(_ result: ArbiterResult, showBubbles: Bool) {
         content.model.activities = result
         updatePanelSize(for: result, animated: machine.state == .expanded)
+        updateCompactEar(for: result.primary)
         let visible = machine.state == .compact && !layout.notch.hidesAtRest
         surface.setCompactContent(result.primary, visible: visible)
         surface.setBubbles(result.bubbles, visible: visible && showBubbles)
@@ -304,6 +305,25 @@ public final class ScreenIsland {
         content.resize(to: surface.spec(for: .expanded), token: speed(MotionTokens.islandExpand), reduceMotion: reduce)
     }
 
+    /// The ears grow to fit a countdown ("25:00", "1:02:03") so the first digit never sits under
+    /// the camera, and shrink back for a glyph. Within one activity the width only grows, so a long
+    /// focus doesn't jolt the menu bar at 59:59; it's recomputed when the activity changes.
+    private func updateCompactEar(for primary: Activity?) {
+        let onNotch = layout.notch.kind == .notch
+        var ear = IslandSurfaceView.compactTextWidth(for: primary).map { IslandLayout.compactEar(fittingText: $0, onNotch: onNotch) } ?? IslandLayout.compactEarWidth
+        if let id = primary?.id, id == earActivityID { ear = max(ear, layout.compactEar) }
+        earActivityID = primary?.id
+        guard ear != layout.compactEar else { return }
+        layout.compactEar = ear
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let animate = machine.state == .compact && !reduce
+        let token = speed(MotionTokens.islandPeek)
+        surface.setCompactEar(layout: layout, token: animate ? token : nil)
+        guard machine.state == .compact else { return }
+        surface.morph(to: .compact, token: token, reduceMotion: reduce)
+    }
+    private var earActivityID: String?
+
     /// Frosted/Glass/Blur: the blur shows while the panel is open, and hides once it has closed
     /// (the tint fades back to black first, so nothing flashes).
     public func updateMaterial(open: Bool, animated: Bool) {
@@ -349,7 +369,8 @@ public final class ScreenIsland {
 
     /// Screen geometry changed (resolution, arrangement, menu bar auto-hide).
     public func updateGeometry(screen: NSScreen) {
-        let newLayout = IslandLayout(notch: NotchGeometry.compute(for: ScreenMetrics(screen: screen)), panelSize: layout.panelSize, peekStyle: layout.peekStyle)
+        var newLayout = IslandLayout(notch: NotchGeometry.compute(for: ScreenMetrics(screen: screen)), panelSize: layout.panelSize, peekStyle: layout.peekStyle)
+        newLayout.compactEar = layout.compactEar
         guard newLayout != layout else { return }
         layout = newLayout
         stage.setFrame(Self.stageFrame(for: layout), display: false)
@@ -368,7 +389,9 @@ public final class ScreenIsland {
         if let placed = base.placed(avoiding: ScreenQueries.menuBarObstructions(on: screen)) {
             pillBlocked = false
             if placed != layout.notch {
+                let ear = layout.compactEar
                 layout = IslandLayout(notch: placed, panelSize: layout.panelSize, peekStyle: layout.peekStyle)
+                layout.compactEar = ear
                 surface.update(layout: layout, state: machine.state)
                 content.update(layout: layout)
             }

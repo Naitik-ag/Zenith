@@ -94,7 +94,8 @@ final class CompactContentLayer: CALayer {
     private let trailingText = CATextLayer()
     private let bars = BarsLayer()
     private var size = CGSize.zero
-    private var earWidth: CGFloat?
+    private var earWidth: CGFloat = IslandLayout.compactEarWidth
+    private var onNotch = true
 
     nonisolated(unsafe) static let font: NSFont = {
         let base = NSFont.systemFont(ofSize: 13, weight: .semibold)
@@ -180,16 +181,32 @@ final class CompactContentLayer: CALayer {
             trailingIcon.contents = activity?.trailingSymbol.flatMap { SymbolImage.make($0, pointSize: 13, scale: scale, color: activity?.tint.map(SymbolImage.color) ?? .white) }
         }
         CATransaction.commit()
-        if size != .zero { layout(width: size.width, height: size.height, earWidth: earWidth) }
+        if size != .zero { layout(width: size.width, height: size.height, earWidth: earWidth, onNotch: onNotch) }
     }
 
-    func layout(width: CGFloat, height: CGFloat, earWidth: CGFloat?) {
+    /// `earWidth`: each ear's width; `onNotch`: the ears flank a camera (else they split a pill).
+    /// `spring`: move the glyph, text and bars to their new places with the shape's own spring
+    /// (an ear resize), instead of snapping while the outline is still on its way.
+    func layout(width: CGFloat, height: CGFloat, earWidth: CGFloat, onNotch: Bool, spring: ((CGPoint, CGPoint) -> CAAnimation)? = nil) {
+        let moving: [CALayer] = [leading, trailingIcon, trailingText, bars]
+        let before = spring == nil ? [] : moving.map { ($0.presentation() ?? $0).position }
+        // This layer is centred on the island, so a wider bounds shifts its local x by half the change.
+        let shift = (width - size.width) / 2
+        defer {
+            if let spring {
+                for (l, old) in zip(moving, before) {
+                    let from = CGPoint(x: old.x + shift, y: old.y)
+                    if abs(from.x - l.position.x) > 0.25 { l.add(spring(from, l.position), forKey: "earMove") }
+                }
+            }
+        }
         size = CGSize(width: width, height: height)
         self.earWidth = earWidth
+        self.onNotch = onNotch
         let icon: CGFloat = 18
-        let ear = earWidth ?? min(44, width / 3)
-        // Ears: centre the glyphs in the 40pt strips either side of the camera (or inside the pill).
-        let inset: CGFloat = earWidth == nil ? 10 : 2
+        let ear = earWidth
+        // Glyphs centre in their ear. On a pill the ears sit just inside its rounded ends.
+        let inset: CGFloat = onNotch ? 0 : 6
         leading.frame = CGRect(x: inset + (ear - icon) / 2, y: (height - icon) / 2, width: icon, height: icon)
         trailingIcon.frame = CGRect(x: width - inset - ear + (ear - icon) / 2, y: (height - icon) / 2, width: icon, height: icon)
         let art: CGFloat = 20
@@ -198,8 +215,22 @@ final class CompactContentLayer: CALayer {
         }
         bars.frame = CGRect(x: width - inset - ear + (ear - 19) / 2, y: (height - 16) / 2, width: 19, height: 16)
         bars.layoutBars()
+        // Text keeps clear of the camera on the inside and the rounded corner on the outside
+        // (the ear was sized for it, so it's centred in what's left).
         let textHeight = ceil(Self.font.ascender - Self.font.descender) + 1
-        trailingText.frame = CGRect(x: width - inset - ear - 2, y: (height - textHeight) / 2, width: ear + 4, height: textHeight)
+        let inner = onNotch ? IslandLayout.earInnerPad : 0
+        let outer = onNotch ? IslandLayout.earOuterPad : 0
+        let x = width - inset - ear + inner
+        trailingText.frame = CGRect(x: x, y: (height - textHeight) / 2, width: max(0, width - inset - outer - x), height: textHeight)
+    }
+
+    /// The width the compact ear text needs. Digits are measured as zeros (they're monospaced) and
+    /// countdowns at least as "00:00", so the island doesn't change width every tick or at 9:59.
+    static func textWidth(_ text: String) -> CGFloat {
+        var t = String(text.map { $0.isNumber ? "0" : $0 })
+        if t.contains(":"), t.count < 5 { t = "00:00" }
+        if t.hasSuffix("%"), t.count < 3 { t = "00%" }
+        return ceil((t as NSString).size(withAttributes: [.font: font]).width)
     }
 
     /// Hidden ears stop the bars, so nothing animates (or makes the window server redraw) at rest.
