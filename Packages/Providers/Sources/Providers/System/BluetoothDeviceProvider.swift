@@ -27,22 +27,37 @@ public final class BluetoothDeviceProvider: NSObject {
         disconnectNotes.removeAll()
     }
 
-    @objc private func connected(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
-        guard Self.isAudio(device), let address = device.addressString else { return }
+    // IOBluetooth posts these on CoreBluetooth's background queue (seen after wake, when AirPods
+    // reconnect), not on main. They must stay nonisolated and hop to main before touching state:
+    // running them as main-actor code trips Swift's isolation check and kills the app.
+    @objc nonisolated private func connected(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
+        let device = Unchecked(device)
+        DispatchQueue.main.async { self.handleConnect(device.value) }
+    }
+
+    @objc nonisolated private func disconnected(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
+        let note = Unchecked(note), device = Unchecked(device)
+        DispatchQueue.main.async { self.handleDisconnect(note.value, device: device.value) }
+    }
+
+    private func handleConnect(_ device: IOBluetoothDevice) {
+        guard connectNote != nil, Self.isAudio(device), let address = device.addressString else { return }
         disconnectNotes[address]?.unregister()
         disconnectNotes[address] = device.register(forDisconnectNotification: self, selector: #selector(disconnected(_:device:)))
         // Already-connected devices report in as soon as we register; don't greet them at launch.
         guard Date.now.timeIntervalSince(startedAt) > 3 else { return }
         // Battery levels arrive a moment after the connection.
+        let box = Unchecked(device)
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(1500))
-            self?.announce(device, connected: true)
+            self?.announce(box.value, connected: true)
         }
     }
 
-    @objc private func disconnected(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
+    private func handleDisconnect(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
         if let address = device.addressString { disconnectNotes[address] = nil }
         note.unregister()
+        guard connectNote != nil else { return }
         announce(device, connected: false)
     }
 
@@ -72,6 +87,9 @@ public final class BluetoothDeviceProvider: NSObject {
         return BatteryText.make(left: left, right: right, case: pct("batteryPercentCase"), single: single)
     }
 }
+
+/// Carries an IOBluetooth object (not Sendable) from its callback queue to main, where it is used.
+private struct Unchecked<T>: @unchecked Sendable { let value: T; init(_ value: T) { self.value = value } }
 
 /// "L 80% · R 78% · Case 40%" or "64%". Pure, tested.
 public enum BatteryText {
