@@ -8,7 +8,7 @@ Zenith turns the camera notch into a live surface. It shows what's playing, repl
 reports your battery and headphones, and opens into a small panel when you rest the pointer on it. It's written in Swift
 with AppKit and Core Animation. There's no Electron, no web view, and no telemetry.
 
-> **Public beta.** Free and open source. Requires macOS 15 Sequoia or later; best on a MacBook with a notch.
+> **Version 1.0.** Free and open source. Requires macOS 15 Sequoia or later; best on a MacBook with a notch.
 
 ## Install
 
@@ -32,12 +32,12 @@ Prefer Terminal? `xattr -dr com.apple.quarantine /Applications/Zenith.app` does 
 Updating, uninstalling and troubleshooting are in **[INSTALL.md](INSTALL.md)**.
 
 <p align="center">
-  <img src="docs/images/now-playing.png" width="560" alt="Zenith's open panel playing a track: album art, title, artist, transport controls and a scrubber">
+  <img src="docs/images/now-playing.png" width="560" alt="Zenith's open panel playing a track: time, tray and battery beside the camera, album art, title, artist, scrubber, transport controls and a volume slider">
 </p>
 <p align="center">
   <img src="docs/images/compact.png" width="420" alt="Compact island: album art left of the camera, live bars to the right">
   &nbsp;
-  <img src="docs/images/volume-hud.png" width="420" alt="Volume HUD under the notch: speaker glyph, level bar and 62">
+  <img src="docs/images/volume-hud.png" width="420" alt="Volume HUD: the island widens at notch height, Sound left of the camera and the level bar right of it">
 </p>
 
 ## Features
@@ -178,7 +178,7 @@ lines and takes commands back, and it exits when Zenith does. See [ADR 0002](doc
 | M3 · Shelf | File tray with drag-to-notch, quick actions · clipboard history next | ◐ |
 | M4 · Today | Calendar, timers, Keep Awake, downloads | ✅ |
 | M5 · Open | Activity API: CLI, socket, Claude Code hooks · URL scheme, MCP server, Codex next | ◐ |
-| M6 · 1.0 | Onboarding and move-to-Applications · Lock Screen widgets, automatic updates, Homebrew | ◐ |
+| M6 · 1.0 | Onboarding, move-to-Applications, laid-out disk image · next: Lock Screen widgets, automatic updates, Homebrew | ✅ |
 
 Release DMGs are built by [`Tools/release/make_dmg.sh`](Tools/release/make_dmg.sh). It lays out the disk image window, and signs with a stable certificate so permissions survive updates. Given a Developer ID, it also notarizes and staples the app and the disk image.
 
