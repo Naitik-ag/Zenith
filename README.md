@@ -8,6 +8,29 @@ Zenith turns the camera notch into a live surface. It shows what's playing, repl
 reports your battery and headphones, and opens into a small panel when you rest the pointer on it. It's written in Swift
 with AppKit and Core Animation. There's no Electron, no web view, and no telemetry.
 
+> **Public beta.** Free and open source. Requires macOS 15 Sequoia or later; best on a MacBook with a notch.
+
+## Install
+
+**[⬇ Download the latest Zenith](https://github.com/Redfox-OSS/Zenith/releases/latest)** (the `Zenith-<version>.dmg` file).
+
+1. **Open the DMG and drag Zenith onto Applications.** Or double-click Zenith in the DMG and click **Move to Applications** when it asks.
+<a id="opening-it-the-first-time"></a>
+
+2. **Open Zenith.** The first time, macOS stops it with "Apple could not verify Zenith…". Click **Done** (not *Move to Trash*).
+3. **Allow it once.** Open **System Settings › Privacy & Security**, scroll down to **Security** and click **Open Anyway** next to "Zenith was blocked to protect your Mac". Confirm with Touch ID or your password.
+
+<p align="center">
+  <img src="docs/images/open-anyway.png" width="560" alt="System Settings › Privacy & Security, Security section: “Zenith” was blocked to protect your Mac, with an Open Anyway button">
+</p>
+
+4. **Say hello.** A short welcome shows how to open the island and turns on Open at Login. Zenith now lives in the notch and the menu bar; there's no Dock icon.
+
+Why the extra step? Zenith isn't notarized by Apple, which needs a paid developer account. You only allow it once per download.
+Prefer Terminal? `xattr -dr com.apple.quarantine /Applications/Zenith.app` does the same.
+
+Updating, uninstalling and troubleshooting are in **[INSTALL.md](INSTALL.md)**.
+
 <p align="center">
   <img src="docs/images/now-playing.png" width="560" alt="Zenith's open panel playing a track: album art, title, artist, transport controls and a scrubber">
 </p>
@@ -16,37 +39,6 @@ with AppKit and Core Animation. There's no Electron, no web view, and no telemet
   &nbsp;
   <img src="docs/images/volume-hud.png" width="420" alt="Volume HUD under the notch: speaker glyph, level bar and 62">
 </p>
-
-> **Status: public beta (0.1.0).** Download it from [Releases](https://github.com/Redfox-OSS/Zenith/releases), or build it from source (below).
-
-## Install
-
-1. Download `Zenith-<version>.dmg` from the [latest release](https://github.com/Redfox-OSS/Zenith/releases/latest) and open it.
-2. Drag **Zenith** onto **Applications**, as the arrow in the window shows, and open it from Applications.
-   - Or just double-click Zenith in the disk image. It offers to **move itself to Applications**, ejects the disk image and reopens from there.
-3. The first time, macOS blocks it once (see below).
-4. A welcome window shows how to open the island and turns on **Open at Login**. After that, Zenith lives in the notch and the menu bar (the capsule icon); there's no Dock icon.
-
-Zenith needs a MacBook with a notch for the full effect. On other Macs it draws a small island in the middle of the menu bar.
-Requires macOS 15 Sequoia or later. Each release lists the SHA-256 of its disk image.
-
-### Opening it the first time
-
-Zenith is free and open source, and it isn't notarized by Apple (that needs a paid developer account). So the first time you open it, macOS says it "could not verify Zenith is free of malware". To allow it once:
-
-1. Click **Done** on that message.
-2. Open **System Settings › Privacy & Security** and scroll down to **Security**.
-3. Next to "Zenith was blocked to protect your Mac", click **Open Anyway**, then confirm with your password or Touch ID.
-
-Or do the same from Terminal:
-
-```bash
-xattr -dr com.apple.quarantine /Applications/Zenith.app
-```
-
-Every release is signed with the same certificate, so after an update you only repeat this step. Permissions you've already given, such as Accessibility, stay.
-
-To uninstall, quit Zenith from its menu and move it from Applications to the Trash.
 
 ## Features
 
