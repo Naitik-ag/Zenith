@@ -53,6 +53,8 @@ public enum IslandTokens {
         public static let card = SwiftUI.Font.system(size: 20, weight: .semibold)
         public static let transportSkip = SwiftUI.Font.system(size: 14, weight: .semibold)
         public static let transportPlay = SwiftUI.Font.system(size: 20, weight: .semibold)
+        /// Calendar and tray marks among the page dots.
+        public static let dot = SwiftUI.Font.system(size: 9, weight: .bold)
     }
 
     /// Scrubber fill: light grey chrome (the artwork carries the colour).
@@ -63,6 +65,9 @@ public enum IslandTokens {
         public static let tile: CGFloat = 10
         public static let zone: CGFloat = 14
     }
+
+    /// A page dot's diameter.
+    public static let dotSize: CGFloat = 5
 
     /// Minimum hit target in the panel (§10).
     public static let hitTarget: CGFloat = 28

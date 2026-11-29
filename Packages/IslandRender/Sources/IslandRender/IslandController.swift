@@ -2,6 +2,7 @@ import AppKit
 import IslandCore
 import IslandUI
 import os
+import SwiftUI
 
 @MainActor
 public protocol ScreenIslandDelegate: AnyObject {
@@ -290,6 +291,8 @@ public final class ScreenIsland {
 
     /// The panel is sized to what it shows (media player, a card, an empty line), not a fixed slab.
     private func updatePanelSize(for result: ArbiterResult, animated: Bool) {
+        // The page's activity ended: fall back to what owns the island (or the calendar).
+        if content.model.page != .tray, !content.model.pages.contains(content.model.page) { content.model.page = PanelPages.first(result) }
         let size = IslandContentView.panelSize(for: result, page: content.model.page, notchHeight: layout.notch.height)
         guard size != layout.panelSize else { return }
         layout.panelSize = size
@@ -388,10 +391,19 @@ public final class ScreenIsland {
         let result = delegate?.arbiterResult ?? .empty
         if t.to == .expanded {
             // Every open starts on Home, except one a file drag caused (that opens on the tray).
-            if !dropSession, t.from != .expanded { content.model.page = .home }
+            // Opens on what owns the island; reopened within a few seconds, on the page you left.
+            if !dropSession, t.from != .expanded {
+                let recent = lastClosed.map { Date.now.timeIntervalSince($0.at) < 10 } ?? false
+                if recent, let last = lastClosed?.page, last != .tray, content.model.pages.contains(last) {
+                    content.model.page = last
+                } else {
+                    content.model.page = PanelPages.first(result)
+                }
+            }
             updatePanelSize(for: result, animated: false)
         }
         if t.to != .expanded { content.model.drop = .none }
+        if t.from == .expanded, t.to != .expanded { lastClosed = (content.model.page, .now) }
         // The morph takes over from the lift: release it alongside (opening) or after (settling at rest).
         if t.to == .expanded || t.to == .peek || !isOverSensors(Pointer.location) {
             surface.setLift(false, reduceMotion: reduce)
@@ -592,7 +604,7 @@ public final class ScreenIsland {
     /// Accept files dragged onto the island (Settings › General › File tray).
     public func setAcceptsFiles(_ on: Bool) {
         for target in [sensor.sensorView as DropTarget, ears.sensorView, stage.stageView] { target.acceptsFiles = on }
-        if !on, content.model.page == .tray { setPage(.home) }
+        if !on, content.model.page == .tray { setPage(PanelPages.first(delegate?.arbiterResult ?? .empty)) }
     }
 
     /// Called as a file drag moves near the notch (and when one first enters the island itself).
@@ -651,9 +663,33 @@ public final class ScreenIsland {
         return true
     }
 
+    private var lastClosed: (page: PanelPage, at: Date)?
+
+    private func pageName(_ page: PanelPage) -> String {
+        switch page {
+        case .calendar: "Calendar"
+        case .tray: "File tray"
+        case .activity: PanelPages.activity(for: page, in: delegate?.arbiterResult ?? .empty)?.title ?? "Activity"
+        }
+    }
+
+    /// Debug/screenshot aid: flip like a swipe would.
+    public func flipPageForTesting(forward: Bool) {
+        if let next = PanelPages.neighbour(of: content.model.page, forward: forward, in: content.model.pages) { setPage(next) }
+    }
+
     private func setPage(_ page: PanelPage) {
         guard page != content.model.page else { return }
-        content.model.page = page
+        let pages = content.model.pages
+        if let from = pages.firstIndex(of: content.model.page), let to = pages.firstIndex(of: page) {
+            content.model.pageForward = to > from
+        }
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        withAnimation(reduce ? .easeOut(duration: 0.15) : .spring(duration: 0.38, bounce: 0.12)) {
+            content.model.page = page
+        }
+        NSAccessibility.post(element: stage.stageView, notification: .announcementRequested,
+                             userInfo: [.announcement: pageName(page), .priority: NSAccessibilityPriorityLevel.medium.rawValue])
         updatePanelSize(for: delegate?.arbiterResult ?? .empty, animated: machine.state == .expanded)
     }
 
@@ -666,7 +702,7 @@ public final class ScreenIsland {
         var dy: CGFloat = 0
         var samples: [(t: TimeInterval, dx: CGFloat, dy: CGFloat)] = []
         var canCycle: Bool = false
-        var skipsMedia: Bool = false
+        var flipsPages: Bool = false
         enum Axis { case horizontal, vertical }
 
         /// Finger velocity in points per second over the last 100 ms.
@@ -702,12 +738,11 @@ public final class ScreenIsland {
                 g.axis = abs(g.dx) > abs(g.dy) ? .horizontal : .vertical
                 if g.axis == .horizontal {
                     g.canCycle = g.startState == .compact && (delegate?.island(self, canCycleForward: g.dx < 0) ?? false)
-                    // In the open panel a sideways swipe on media skips (Alcove); in Compact it always
-                    // switches activities, so the same gesture never changes meaning with context.
-                    // Not on the tray page: there a sideways swipe scrolls the tiles.
-                    if g.startState == .expanded, content.model.page == .home,
-                       let m = delegate?.arbiterResult.primary?.media, m.canControl {
-                        g.skipsMedia = m.capabilities.contains(.nextPrevious) || m.capabilities.contains(.skipInterval)
+                    // In the open panel a sideways swipe flips pages (music, calendar, other
+                    // activities, tray); in Compact it switches which activity owns the island.
+                    // Not from the tray page: there a sideways swipe scrolls the tiles.
+                    if g.startState == .expanded, content.model.page != .tray, content.model.pages.count > 1 {
+                        g.flipsPages = true
                     }
                 }
             }
@@ -725,7 +760,8 @@ public final class ScreenIsland {
         case .vertical?:
             surface.track(trackedSpec(g))
         case .horizontal?:
-            if g.skipsMedia {
+            if g.flipsPages {
+                guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
                 // The panel's content follows the finger a little (rubber-banded), then springs back.
                 content.nudge(rubberBand(g.dx, dimension: 40), animated: false)
                 return
@@ -809,17 +845,17 @@ public final class ScreenIsland {
             }
         case .horizontal?:
             let forward = g.dx < 0
-            if g.skipsMedia {
+            if g.flipsPages {
                 let commit = !cancelled && (abs(g.dx) > Self.cycleDistance || abs(v.dx) > Self.commitVelocity)
-                content.nudge(0, animated: true)
-                if commit, let m = delegate?.arbiterResult.primary?.media {
+                // Finger left = the next page, like iOS. At either end it just springs back.
+                if commit, let next = PanelPages.neighbour(of: content.model.page, forward: forward, in: content.model.pages) {
+                    // Hand straight over to the page transition (springing the old page back first
+                    // would move against the swipe).
+                    content.nudge(0, animated: false)
                     haptic()
-                    // Finger left = next, like iOS. Interval players skip ±15/30 s instead.
-                    if m.capabilities.contains(.nextPrevious) {
-                        delegate?.island(self, media: forward ? .next : .previous)
-                    } else {
-                        delegate?.island(self, media: .skip(forward ? 30 : -15))
-                    }
+                    setPage(next)
+                } else {
+                    content.nudge(0, animated: true)
                 }
                 return
             }

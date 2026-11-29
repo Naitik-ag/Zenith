@@ -3,8 +3,40 @@ import IslandCore
 import SwiftUI
 
 /// Which page the open panel shows. Tabs switch instantly (PLAN.md §4.1: frequent action, no animation).
-public enum PanelPage: String, Sendable {
-    case home, tray
+/// The open island's pages. Each live activity (the one that owns the island first) and the
+/// calendar are flipped with a sideways swipe or the dots; the file tray sits apart, behind the
+/// button beside the time (a swipe would scroll its tiles, so it can't be a swipe stop).
+public enum PanelPage: Hashable, Sendable {
+    case activity(String)
+    case calendar
+    case tray
+}
+
+public enum PanelPages {
+    /// The swipeable pages: live activities in the arbiter's order (the idle filler isn't a page),
+    /// then the calendar. The tray isn't among them.
+    public static func list(_ result: ArbiterResult) -> [PanelPage] {
+        let live = ([result.livePrimary].compactMap { $0 } + result.bubbles + result.waiting).filter { $0.priority != .idle }
+        return live.map { PanelPage.activity($0.id) } + [.calendar]
+    }
+
+    /// Where the island opens: on what owns it, else the calendar.
+    public static func first(_ result: ArbiterResult) -> PanelPage {
+        result.livePrimary.map { .activity($0.id) } ?? .calendar
+    }
+
+    /// The page beside `page` (nil at either end: the swipe rubber-bands instead of wrapping).
+    public static func neighbour(of page: PanelPage, forward: Bool, in pages: [PanelPage]) -> PanelPage? {
+        guard let i = pages.firstIndex(of: page) else { return pages.first }
+        let j = forward ? i + 1 : i - 1
+        return pages.indices.contains(j) ? pages[j] : nil
+    }
+
+    /// The activity a page shows, if it's still live.
+    public static func activity(for page: PanelPage, in result: ArbiterResult) -> Activity? {
+        guard case .activity(let id) = page else { return nil }
+        return ([result.primary].compactMap { $0 } + result.bubbles + result.waiting).first { $0.id == id }
+    }
 }
 
 /// Drag state for the tray, set by the island while a file drag is near the notch.
@@ -387,55 +419,19 @@ struct FooterButton: View {
 
 /// Home / Tray switch in the camera band's right ear. Only shown once the tray has something in it.
 /// The tray tab carries the count, so it's glanceable from Home.
-struct PageTabs: View {
-    let page: PanelPage
-    let count: Int
-    let onSelect: (PanelPage) -> Void
-
-    var body: some View {
-        HStack(spacing: 2) {
-            tab(.home, label: "Home") {
-                Image(systemName: "house.fill")
-            }
-            tab(.tray, label: count > 0 ? "Tray, \(count) items" : "Tray") {
-                HStack(spacing: 3) {
-                    Image(systemName: count > 0 ? "tray.full.fill" : "tray.fill")
-                    if count > 0, page == .home {
-                        Text("\(count)").font(IslandTokens.Font.grid)
-                    }
-                }
-            }
-        }
-    }
-
-    private func tab<L: View>(_ p: PanelPage, label: String, @ViewBuilder content: () -> L) -> some View {
-        Button { onSelect(p) } label: {
-            content()
-                .font(IslandTokens.Glyph.small)
-                .foregroundStyle(page == p ? IslandTokens.Color.primary : IslandTokens.Color.tertiaryText)
-                .padding(.horizontal, 8)
-                .frame(minWidth: IslandTokens.hitTarget, minHeight: IslandTokens.hitTarget)
-                .background(Capsule().fill(Color.white.opacity(page == p ? 0.12 : 0)).padding(.vertical, 2))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .help(label)
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(page == p ? .isSelected : [])
-    }
-}
-
 /// One button in the camera band that switches between Home and the file tray: the tray (with
 /// its count) while on Home, a house while on the tray. Two tabs don't fit beside the camera.
 struct PageToggle: View {
     let page: PanelPage
     let count: Int
+    /// Where the house goes back to (the page the island opened on).
+    let home: PanelPage
     let onSelect: (PanelPage) -> Void
     @State private var hovering = false
 
     var body: some View {
-        let toTray = page == .home
-        Button { onSelect(toTray ? .tray : .home) } label: {
+        let toTray = page != .tray
+        Button { onSelect(toTray ? .tray : home) } label: {
             HStack(spacing: 3) {
                 Image(systemName: toTray ? (count > 0 ? "tray.full.fill" : "tray.fill") : "house.fill")
                     .contentTransition(.symbolEffect(.replace))

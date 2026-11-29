@@ -285,6 +285,10 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
         island.content.model.drop = drop
     }
 
+    public func flipPageForTesting(forward: Bool) {
+        for i in islands.values where i.machine.state == .expanded { i.flipPageForTesting(forward: forward) }
+    }
+
     public func setHoverLiftForTesting(_ on: Bool) {
         for i in islands.values { i.surface.setLift(on, reduceMotion: false) }
     }

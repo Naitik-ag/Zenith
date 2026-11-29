@@ -124,6 +124,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(2))
                 self.coordinator.toggleFromKeyboard()
+                // `-ZenithPreviewFlip N`: flip N pages forward after opening.
+                for _ in 0..<defaults.integer(forKey: "ZenithPreviewFlip") {
+                    try? await Task.sleep(for: .milliseconds(700))
+                    self.coordinator.flipPageForTesting(forward: true)
+                }
             }
         }
         #endif

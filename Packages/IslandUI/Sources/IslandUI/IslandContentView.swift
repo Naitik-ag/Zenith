@@ -26,8 +26,10 @@ public final class IslandContentModel {
     public var battery: BatteryLevel?
     /// The output's volume for the player's slider (refreshed when the panel opens and on volume keys).
     public var volume: OutputVolume?
-    /// Home (media, calendar) or the file tray.
-    public var page: PanelPage = .home
+    /// Which page of the open island shows (an activity, the calendar, the tray).
+    public var page: PanelPage = .calendar
+    /// The last flip went forward (the new page slides in from the right).
+    public var pageForward = true
     /// A file drag near the notch (drop zone shown) or over the panel (drop will land).
     public var drop: TrayDrop = .none
     @ObservationIgnored public let shelf: FileShelf
@@ -42,9 +44,10 @@ public final class IslandContentModel {
 
     public init(shelf: FileShelf = .shared) { self.shelf = shelf }
 
-    /// The Home/Tray tabs: always there while the file tray is on, so the tray is one click away
-    /// from the open island (empty or not).
+    /// The tray switch beside the time: always there while the file tray is on.
     public var showsPageTabs: Bool { ZenithPreferences.shared.fileTrayEnabled }
+    /// The pages a swipe flips through right now (the tray is reached from its button instead).
+    public var pages: [PanelPage] { PanelPages.list(activities) }
 }
 
 /// Geometry the content needs, all in points, measured from the top of the screen.
@@ -113,17 +116,25 @@ public struct IslandContentView: View {
         self.metrics = metrics
     }
 
-    /// Panel sizes (below the camera row): as small as the content allows (PLAN.md §5, "minimal").
-    public static func panelSize(for result: ArbiterResult, page: PanelPage = .home, notchHeight h: CGFloat) -> CGSize {
-        if page == .tray { return CGSize(width: PanelMetrics.width, height: h + TrayMetrics.height) }
-        let others = !(result.bubbles.isEmpty && result.waiting.isEmpty)
-        let extra: CGFloat = others ? PanelMetrics.othersWidth + IslandTokens.Space.l : 0
-        // Media and the idle calendar share one footprint (Alcove's ≈ 360 × 185 including the camera band).
-        guard let primary = result.livePrimary else { return CGSize(width: PanelMetrics.width, height: h + 148) }
-        if primary.media != nil {
-            return CGSize(width: PanelMetrics.width, height: h + 148 + (ZenithPreferences.shared.playerVolumeSlider ? MediaCard.volumeRowHeight : 0))
+    /// Panel sizes (below the camera row): as small as each page allows (PLAN.md §5, "minimal"),
+    /// plus the page dots when there's more than one page.
+    public static func panelSize(for result: ArbiterResult, page: PanelPage, notchHeight h: CGFloat) -> CGSize {
+        let dots = page != .tray && PanelPages.list(result).count > 1 ? PanelMetrics.dotsHeight : 0
+        let body: CGFloat
+        switch page {
+        case .tray:
+            body = TrayMetrics.height
+        case .calendar:
+            body = 148
+        case .activity:
+            let a = PanelPages.activity(for: page, in: result)
+            if a?.media != nil {
+                body = 148 + (ZenithPreferences.shared.playerVolumeSlider ? MediaCard.volumeRowHeight : 0)
+            } else {
+                body = a == nil ? 148 : 84
+            }
         }
-        return CGSize(width: PanelMetrics.width + extra, height: h + 84)
+        return CGSize(width: PanelMetrics.width, height: h + body + dots)
     }
 
     public var body: some View {
@@ -159,6 +170,8 @@ public struct IslandContentView: View {
 enum PanelMetrics {
     static let inset = IslandTokens.Space.l + 4      // 20: side and bottom padding inside the panel
     static let othersWidth: CGFloat = 176
+    /// The page dots under the content.
+    static let dotsHeight: CGFloat = 24
     /// Wide enough that each side of the camera band holds the time, or the tray switch and the battery.
     static let width: CGFloat = 440
     /// The band's side padding (tighter than the body's: the ears are narrow).
@@ -213,6 +226,7 @@ struct AlertPeekView: View {
 struct ExpandedPanelView: View {
     let model: IslandContentModel
     let metrics: IslandContentMetrics
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -228,7 +242,8 @@ struct ExpandedPanelView: View {
                         HStack(spacing: IslandTokens.Space.s) {
                             ClockBadge()
                             if model.showsPageTabs {
-                                PageToggle(page: model.page, count: model.shelf.files.count, onSelect: model.onPageChange)
+                                PageToggle(page: model.page, count: model.shelf.files.count,
+                                           home: PanelPages.first(model.activities), onSelect: model.onPageChange)
                             }
                         }
                         .transition(.opacity)
@@ -254,35 +269,115 @@ struct ExpandedPanelView: View {
             .frame(height: metrics.notchHeight)
             .animation(.easeOut(duration: 0.15), value: model.inlineLevel == nil)
 
-            HStack(alignment: .center, spacing: IslandTokens.Space.l) {
-                if model.page == .tray {
-                    TrayView(shelf: model.shelf, drop: model.drop)
-                } else if let primary = model.activities.livePrimary {
-                    if primary.media != nil {
-                        // One thing at a time, like Alcove; other activities are a swipe away.
-                        MediaCard(activity: primary, volume: ZenithPreferences.shared.playerVolumeSlider ? model.volume : nil, onAction: model.onMedia)
-                    } else if let event = primary.calendarEvent {
-                        EventCard(activity: primary, event: event, onOpenURL: model.onOpenURL)
-                    } else {
-                        PrimaryCard(activity: primary, onAction: model.onActivityAction)
-                    }
-                    let others = model.activities.bubbles + model.activities.waiting
-                    if primary.media == nil, !others.isEmpty {
-                        Rectangle()
-                            .fill(IslandTokens.Color.separator)
-                            .frame(width: 1)
-                            .padding(.vertical, IslandTokens.Space.xs)
-                        OthersList(activities: Array(others.prefix(2)), onFocus: model.onFocus)
-                            .frame(width: PanelMetrics.othersWidth)
-                    }
-                } else {
-                    CalendarHome(state: model.calendar, weather: model.weather, onOpenURL: model.onOpenURL)
-                }
+            let pages = model.pages
+            ZStack {
+                pageBody(model.page)
+                    .padding(.horizontal, PanelMetrics.inset)
+                    .padding(.top, IslandTokens.Space.s)
+                    .padding(.bottom, model.page == .tray ? IslandTokens.Space.l : IslandTokens.Space.m)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .id(model.page)
+                    // A short slide with a fade (not a full-width carousel).
+                    .transition(reduceMotion ? .opacity : .asymmetric(
+                        insertion: .offset(x: model.pageForward ? 40 : -40).combined(with: .opacity),
+                        removal: .offset(x: model.pageForward ? -40 : 40).combined(with: .opacity)))
             }
-            .padding(.horizontal, PanelMetrics.inset)
-            .padding(.top, IslandTokens.Space.s)
-            .padding(.bottom, model.page == .tray ? IslandTokens.Space.l : IslandTokens.Space.m)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .clipped()
+            if pages.count > 1, model.page != .tray {
+                PageDots(pages: pages, current: model.page, activities: model.activities) { model.onPageChange($0) }
+                    .frame(height: PanelMetrics.dotsHeight)
+                    .padding(.top, -6)
+                    .padding(.bottom, 2)
+            }
+        }
+    }
+
+    @ViewBuilder private func pageBody(_ page: PanelPage) -> some View {
+        switch page {
+        case .tray:
+            TrayView(shelf: model.shelf, drop: model.drop)
+        case .calendar:
+            CalendarHome(state: model.calendar, weather: model.weather, onOpenURL: model.onOpenURL)
+        case .activity:
+            if let a = PanelPages.activity(for: page, in: model.activities) {
+                if a.media != nil {
+                    MediaCard(activity: a, volume: ZenithPreferences.shared.playerVolumeSlider ? model.volume : nil, onAction: model.onMedia)
+                } else if let event = a.calendarEvent {
+                    EventCard(activity: a, event: event, onOpenURL: model.onOpenURL)
+                } else {
+                    PrimaryCard(activity: a, onAction: model.onActivityAction)
+                }
+            } else {
+                CalendarHome(state: model.calendar, weather: model.weather, onOpenURL: model.onOpenURL)
+            }
+        }
+    }
+}
+
+/// Where you are among the open island's pages: a dot per activity page, small glyphs for the
+/// calendar and the tray, and one selection capsule that slides to the current page. Each mark is
+/// a ≥ 24 pt button; VoiceOver pages with swipe up/down on the row.
+struct PageDots: View {
+    let pages: [PanelPage]
+    let current: PanelPage
+    let activities: ArbiterResult
+    let onSelect: (PanelPage) -> Void
+    @Namespace private var selection
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let index = pages.firstIndex(of: current) ?? 0
+        HStack(spacing: 0) {
+            ForEach(pages, id: \.self) { p in
+                Button { onSelect(p) } label: {
+                    ZStack {
+                        if p == current {
+                            Capsule()
+                                .fill(Color.white.opacity(0.16))
+                                .frame(width: 20, height: 12)
+                                .matchedGeometryEffect(id: "selection", in: selection)
+                        }
+                        mark(p)
+                    }
+                    .frame(minWidth: 24, minHeight: PanelMetrics.dotsHeight)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(name(p))
+                .accessibilityHidden(true)
+            }
+        }
+        .onHover { hovering = $0 }
+        .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.2), value: current)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Pages")
+        .accessibilityValue("\(name(current)), page \(index + 1) of \(pages.count)")
+        .accessibilityAdjustableAction { dir in
+            let j = dir == .increment ? index + 1 : index - 1
+            if pages.indices.contains(j) { onSelect(pages[j]) }
+        }
+    }
+
+    @ViewBuilder private func mark(_ p: PanelPage) -> some View {
+        let on = p == current
+        let color = on ? IslandTokens.Color.primary : (hovering ? IslandTokens.Color.secondary : IslandTokens.Color.tertiaryText)
+        switch p {
+        case .calendar:
+            Image(systemName: "calendar").font(IslandTokens.Glyph.dot).foregroundStyle(color)
+        case .tray:
+            EmptyView()
+        case .activity:
+            Circle().fill(color).frame(width: IslandTokens.dotSize, height: IslandTokens.dotSize)
+        }
+    }
+
+    private func name(_ p: PanelPage) -> String {
+        switch p {
+        case .calendar: "Calendar"
+        case .tray: "File tray"
+        case .activity: PanelPages.activity(for: p, in: activities)?.title ?? "Activity"
         }
     }
 }
