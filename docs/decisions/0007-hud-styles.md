@@ -1,7 +1,7 @@
 # 0007 · HUD styles
 
 - Status: **Accepted** (2026-11-29)
-- Context: PLAN.md §3.8 (Alcove's HUD options); follows [0004](0004-m2-pulse.md), [0005](0005-fluidity-pass.md)
+- Context: PLAN.md §3.8 (HUD options); follows [0004](0004-m2-pulse.md), [0005](0005-fluidity-pass.md)
 
 ## Options (Settings › HUDs)
 
@@ -14,7 +14,7 @@
 | Bounce at 0% and 100% | the bar stretches 5% and settles when you press past either end | on |
 | Same style for every HUD | linked, or edit Volume / Brightness / Keyboard separately | linked |
 
-The defaults match Alcove's HUD: white bar, "Sound", no number.
+The defaults keep the HUD quiet: white bar, "Sound", no number.
 
 ## Decisions
 

@@ -1,7 +1,7 @@
 # 0011 · Keep Awake and hourly chime
 
 - Status: **Accepted** (2026-11-29)
-- Context: PLAN.md §3.4 (Today: Stay Awake) and §3.8 (Alcove's Utilities row)
+- Context: PLAN.md §3.4 (Today: Stay Awake) and §3.8 (Utilities row)
 
 ## Keep Awake
 

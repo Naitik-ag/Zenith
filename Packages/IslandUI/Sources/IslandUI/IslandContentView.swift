@@ -151,7 +151,7 @@ public struct IslandContentView: View {
                     // Alerts sit in the ears too, at notch height, like the volume HUD.
                     AlertEarsView(activity: activity, cameraWidth: metrics.notchWidth)
                         .frame(width: metrics.peekSize.width, height: metrics.notchHeight)
-                        // One alert after another blurs across, like Alcove's content through a morph.
+                        // One alert after another blurs across, like content through a morph.
                         .id(activity.id + (AlertMetrics.value(for: activity) ?? ""))
                         .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(.blurReplace).combined(with: .opacity))
                 }
@@ -631,7 +631,7 @@ struct BatteryBadge: View {
     }
 }
 
-/// The camera band's left ear: condition glyph and temperature (Alcove's weather).
+/// The camera band's left ear: condition glyph and temperature (weather).
 struct WeatherBadge: View {
     let weather: WeatherSnapshot
 

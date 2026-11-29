@@ -1,7 +1,7 @@
 # 0008 · Calendar events
 
 - Status: **Accepted** (2026-11-29)
-- Context: PLAN.md §3.4 (Today) and §3.8 (Alcove's calendar); follows [0005](0005-fluidity-pass.md)
+- Context: PLAN.md §3.4 (Today) and §3.8 (calendar); follows [0005](0005-fluidity-pass.md)
 
 ## What it does
 

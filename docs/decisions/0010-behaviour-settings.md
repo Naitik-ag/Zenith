@@ -1,7 +1,7 @@
 # 0010 · Behaviour settings: login, menu bar icon, animation speed, alert duration, battery
 
 - Status: **Accepted** (2026-11-29)
-- Context: PLAN.md §3.8 (Alcove's Behaviour, Motion and Battery rows)
+- Context: PLAN.md §3.8 (Behaviour, Motion and Battery rows)
 
 ## What was added
 

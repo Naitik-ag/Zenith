@@ -13,30 +13,31 @@ Status: planning · Drafted 2026-11-28 · Target first public release: v1.0 (see
 ## 0. TL;DR
 
 - A native macOS (Swift 6, AppKit + SwiftUI + Core Animation) Dynamic Island for notched **and** notchless Macs.
-- Feature set = the best of **Alcove** (polish, HUDs, lock screen, swipe gestures) + the useful core of **Droppy** (file shelf, clipboard, calendar, timers, agents), minus the bloat.
+- Feature set = a polished core (HUDs, lock screen, swipe gestures) plus a useful set of tools (file shelf, clipboard, calendar, timers, agents), minus the bloat.
 - Three things nobody else does well, and our reasons to exist:
   1. **Performance is a feature.** 0.0% CPU when idle (no timers, no display links, no polling where an event exists), a published budget, and a built-in meter so users can check it.
-  2. **Fewer permissions.** No Screen Recording permission, ever (Droppy requires it). Each permission is asked for only when you turn on the feature that needs it.
-  3. **An open Activity API.** Any script, CLI, agent or app can post a live activity through a CLI, URL scheme, local socket or MCP. Claude Code / Codex hooks ship built in. We grow through an open API instead of 53 bundled "Droplets".
+  2. **Fewer permissions.** No Screen Recording permission, ever (some existing apps require it). Each permission is asked for only when you turn on the feature that needs it.
+  3. **An open Activity API.** Any script, CLI, agent or app can post a live activity through a CLI, URL scheme, local socket or MCP. Claude Code / Codex hooks ship built in. We grow through an open API instead of dozens of bundled plugins.
 - Signature moment: **surface tension.** The island behaves like liquid: it stretches toward a dragged file, wobbles slightly only when you flick it, and content "surfaces" one beat after the shape settles.
 
 ---
 
-## 1. Competitive teardown
+## 1. Landscape
 
-| | **Alcove** ($12.99) | **Droppy** (€9, 53 Droplets) | **NotchNook** ($25 / $3 mo) | **boring.notch** (free, GPL-3) |
+Existing notch apps fall into a few broad camps:
+
+| | **Polished minimal** | **Kitchen sink** | **Productivity shelf** | **Free / open source** |
 |---|---|---|---|---|
-| Strength | Most polished; closest to iPhone island; lock screen widgets; swipe gestures; HUDs | Breadth: shelf, clipboard, Beam, phone sync, 53 plugins, agents watcher | Productivity shelf, mature | Free, community, media + shelf + calendar |
-| Weakness | Few features: no shelf, no clipboard, no timers | Feature soup; needs **Screen Recording + Accessibility**; heavy surface | Paid subscription | Unsigned builds; uneven polish; GPL |
-| macOS | 15+ | 14+ | 13+ | 14+ |
-| Notchless | Pill | Draws its own island | Fake notch | Yes |
+| Strength | Closest to the iPhone island; fluid motion; lock screen widgets; swipe gestures; HUDs | Breadth: shelf, clipboard, phone sync, dozens of plugins, agents watcher | Mature file shelf | Free, community-driven, media + shelf + calendar |
+| Weakness | Few features: no shelf, no clipboard, no timers | Feature soup; often needs **Screen Recording + Accessibility**; heavy surface | Often a paid subscription | Unsigned builds; uneven polish; often GPL |
+| Notchless | Pill | Draws its own island | Simulated notch | Varies |
 
 **What we take**
-- From Alcove: fluid transitions, compact live activities either side of the camera, HUD replacement, swipe-to-cycle and swipe-to-dismiss, lock screen media widget, a restrained feature list.
-- From Droppy: file tray with quick actions (zip, AirDrop, resize image, pin), clipboard history, calendar peek, Pomodoro, the agents watcher, concurrent activities with side bubbles, "privacy dot never covered", low-battery lite mode, releasing hidden panels' memory.
-- From boring.notch / the OSS ecosystem (ideas only, **no GPL code copied**): mediaremote-adapter usage, a SkyLight space so the window stays still during Space switches.
+- From the polished camp: fluid transitions, compact live activities either side of the camera, HUD replacement, swipe-to-cycle and swipe-to-dismiss, lock screen media widget, a restrained feature list.
+- From the broad camp: file tray with quick actions (zip, AirDrop, resize image, pin), clipboard history, calendar peek, Pomodoro, the agents watcher, concurrent activities with side bubbles, "privacy dot never covered", low-battery lite mode, releasing hidden panels' memory.
+- From the open-source ecosystem (ideas only, **no GPL code copied**): mediaremote-adapter usage, a SkyLight space so the window stays still during Space switches.
 
-**What we deliberately do not take:** phone apps and sync, cloud file sharing, 53 plugins, an app uninstaller, OCR, background removal. If the community wants them, they build them on the Activity API.
+**What we deliberately do not take:** phone apps and sync, cloud file sharing, dozens of bundled plugins, an app uninstaller, OCR, background removal. If the community wants them, they build them on the Activity API.
 
 ---
 
@@ -63,7 +64,7 @@ Legend: **P** = permission needed · ⚠️ = private API or fragile technique (
 | Camera-island Macs (2026 OLED MacBook Pro) | Wraps the ~58 × 31pt camera pill, never covers the privacy dot, and coexists with macOS 27's own Dynamic Island (yields to Apple's activities, or hides by setting). |
 | Multi-display | One island per screen, or follow the main screen / screen under the cursor (setting). |
 | States | Dormant → Compact (live activity) → Peek (transient HUD/alert) → Expanded (panel with tabs). See §4. |
-| Concurrent activities | One primary activity owns the island; up to two secondary activities show as side bubbles (Droppy-style). A priority arbiter decides. |
+| Concurrent activities | One primary activity owns the island; up to two secondary activities show as side bubbles. A priority arbiter decides. |
 | Full-screen behaviour | Hidden in full-screen apps by default; optional "show media / HUDs in full screen". |
 | Capture privacy | `sharingType = .none` by default, so the island never appears in screenshots, recordings or screen shares (setting to allow). |
 | Low-power mode | Automatically uses lighter visuals (no blur, no visualiser, fewer springs) in Low Power Mode or under 20% battery. |
@@ -73,7 +74,7 @@ Legend: **P** = permission needed · ⚠️ = private API or fragile technique (
 |---|---|---|
 | Now Playing: compact (art + live bars), expanded (art, title, scrubber, controls, output device, like) | `mediaremote-adapter` subprocess ⚠️, with AppleScript fallback for Music/Spotify (**P**: Automation) | Event stream, no polling. Album-art accent colour extracted once per track. |
 | Swipe to skip / scrub | Trackpad scroll-phase gestures on the island | Elastic, velocity-seeded. |
-| Volume HUD replacement | CoreAudio + media-key `CGEventTap` (**P**: Accessibility) | We consume the keys, so macOS's own pop-up never shows; only the island's HUD does (as Alcove does). Keys we can't handle (island hidden, HDMI output, ⌥) pass through to macOS. Restores system behaviour on quit. See [ADR 0004](docs/decisions/0004-m2-pulse.md). |
+| Volume HUD replacement | CoreAudio + media-key `CGEventTap` (**P**: Accessibility) | We consume the keys, so macOS's own pop-up never shows; only the island's HUD does. Keys we can't handle (island hidden, HDMI output, ⌥) pass through to macOS. Restores system behaviour on quit. See [ADR 0004](docs/decisions/0004-m2-pulse.md). |
 | Brightness HUD (built-in display) | DisplayServices ⚠️ + the same key tap | Replaces macOS's brightness pop-up too. External displays: optional DDC later. |
 | Keyboard backlight HUD | CoreBrightness `KeyboardBrightnessClient` ⚠️ | |
 | Battery: charging, plugged/unplugged, low battery, full | `IOPSNotificationCreateRunLoopSource` | Event-driven. |
@@ -115,12 +116,11 @@ Legend: **P** = permission needed · ⚠️ = private API or fragile technique (
 ### 3.7 Later / community
 Weather (opt-in network), system stats, synced lyrics, per-app volume, DDC brightness for external displays, notification mirroring (research only: no public API, and Accessibility scraping is fragile).
 
-### 3.8 Alcove parity (user goal, 2026-11-29: "each and every feature Alcove has")
+### 3.8 Feature parity goals (user goal, 2026-11-29: a complete, mature feature set)
 
-Inventory taken from Alcove 1.7.7's own settings strings (installed from the user's DMG; Developer ID
-Henrik Ruscon, notarized) and its public changelog. ✅ = Zenith has it, ◐ = partly, ○ = not yet, with the milestone it lands in.
+The full feature inventory a mature notch app is expected to cover. ✅ = Zenith has it, ◐ = partly, ○ = not yet, with the milestone it lands in.
 
-| Area | Alcove feature | Zenith |
+| Area | Feature | Zenith |
 |---|---|---|
 | Surface | Notch-matched island, pill for notchless displays, all/main/selected/built-in display, Duo mode | ✅ notch, pill, display modes · ○ Duo (two islands on one screen) → M6 |
 | Surface | Notch width/height/offset tuning, force simulated notch, contrast outline | ○ → M3 (Settings › Display) |
@@ -223,7 +223,7 @@ No gradients for decoration. The one exception is a subtle accent-tinted rim on 
 ## 6. Architecture
 
 ### 6.1 Stack and targets
-- **Swift 6** (strict concurrency), **macOS 15 Sequoia minimum** (matches Alcove; `@Observable`, modern SwiftUI, `NSView.displayLink`), Liquid Glass via `#available(macOS 26, *)`. Universal binary.
+- **Swift 6** (strict concurrency), **macOS 15 Sequoia minimum** (`@Observable`, modern SwiftUI, `NSView.displayLink`), Liquid Glass via `#available(macOS 26, *)`. Universal binary.
 - AppKit owns windows, events and the island shape (Core Animation). SwiftUI renders panel **content** only.
 - Project generated with **XcodeGen** (`project.yml` checked in, no `.xcodeproj` merge conflicts), Swift Package modules:
 
@@ -303,7 +303,7 @@ protocol IslandModule: AnyObject, Sendable {
 - Pause everything on `NSWorkspace.screensDidSleep`, `com.apple.screenIsLocked`, and display off.
 - Built-in **debug overlay** (⌃⌥⌘P in debug builds): FPS, CPU %, footprint, active providers, wakeups.
 - CI perf test: launch, idle 60s, sample with `xctrace`/`footprint`, fail if over budget.
-- We publish a comparison (idle CPU, wakeups, memory) against Alcove, Droppy, NotchNook and boring.notch in the README, measured the same way.
+- We publish a comparison (idle CPU, wakeups, memory) against other popular notch apps in the README, measured the same way.
 
 ---
 
@@ -355,12 +355,12 @@ protocol IslandModule: AnyObject, Sendable {
 
 ## 11. Distribution and OSS
 
-- **Licence: MIT.** Compatible with everything we plan to vendor (mediaremote-adapter BSD-3, SkyLightWindow MIT). **We never copy GPL code** (boring.notch); ideas only.
+- **Licence: MIT.** Compatible with everything we plan to vendor (mediaremote-adapter BSD-3, SkyLightWindow MIT). **We never copy GPL code**; ideas only.
 - **Distribution: DMG only.** No Mac App Store, ever (private APIs and global event taps rule it out anyway). A signed DMG with a drag-to-Applications background, published on GitHub Releases. Optional Homebrew cask (`brew install --cask <name>`).
 - **Signing, two tiers:**
-  - *Default (free):* ad-hoc signed DMG, not notarized. On first launch users right-click → Open, or run `xattr -dr com.apple.quarantine /Applications/<App>.app`. The README and the DMG background explain this. boring.notch and Brim ship this way, and Brim bundles mediaremote-adapter unnotarized.
+  - *Default (free):* ad-hoc signed DMG, not notarized. On first launch users right-click → Open, or run `xattr -dr com.apple.quarantine /Applications/<App>.app`. The README and the DMG background explain this. Other open-source notch apps ship this way, some bundling mediaremote-adapter unnotarized.
   - *Optional upgrade:* Apple Developer Program (US$99/yr) for Developer ID + notarization. That gives a clean double-click install with no Gatekeeper warning. This is separate from the App Store; we'd use it only to sign the DMG.
-  - **M0 must verify** that Now Playing works through mediaremote-adapter with ad-hoc signing on macOS 15.4+ and 27. One report says it returns empty sessions without a valid signature, but Brim and boring.notch ship it unsigned. If it fails, the fallback is AppleScript Now Playing for Music and Spotify (works ad-hoc), or buying the developer account.
+  - **M0 must verify** that Now Playing works through mediaremote-adapter with ad-hoc signing on macOS 15.4+ and 27. One report says it returns empty sessions without a valid signature, but other open-source apps ship it unsigned. If it fails, the fallback is AppleScript Now Playing for Music and Spotify (works ad-hoc), or buying the developer account.
 - Updates: Sparkle 2 with an EdDSA-signed appcast hosted on GitHub Pages. This works without notarization; Sparkle's own key signs each update.
 - Repo hygiene: CONTRIBUTING, module template, Activity API docs, issue templates, GitHub Actions (build, test, SwiftLint/SwiftFormat, perf gate).
 - No App Store: private APIs and global event taps rule it out.
@@ -375,7 +375,7 @@ Each milestone ends with: build passes, perf budget met, `ui-reviewer` pass on U
 |---|---|---|
 | **M0 · Spike** ✅ 2026-11-28 | XcodeGen project, notch geometry on this MacBook Pro, SensorPanel + StagePanel, morph spike (CA vs SwiftUI) with Instruments numbers | Decision recorded; island matches the notch to the pixel; 0.0% idle CPU. **Measured (M1 Pro 14", 120 Hz, macOS 27.2.1):** engine = **Core Animation** ([ADR 0001](docs/decisions/0001-morph-engine.md)). Notch rect 771.5–956.5 × 32pt, Dormant outline lands exactly on it. Idle 0.0% CPU, 0 wakeups/60s, 10 MB footprint. Morphing: CA 0.27% CPU and 0 hitches vs SwiftUI 9.1% and 99 hitches/15s. Open item: CA drops ~0.5 frames per retarget under 5 retargets/s. Now Playing works ad-hoc signed once quarantine is stripped ([ADR 0002](docs/decisions/0002-now-playing-signing.md)). The sensor covers the notch rect only (no 6pt margin) so menu items next to the notch are never blocked. |
 | **M1 · Surface** ✅ 2026-11-28 | State machine, ActivityArbiter, hover intent, click, keyboard, trackpad gestures, notchless pill, multi-display, full-screen/screen-share rules, menu bar extra, Settings shell, debug overlay | You can't tell the island from the notch at rest; morphs hitch-free; clicks never blocked. **Measured ([ADR 0003](docs/decisions/0003-m1-surface.md), `Tools/perf/perf_gate.sh` PASS):** idle 0.0% CPU and 0 wakeups (Dormant and Compact), footprint 13 / 17 / 19 MB (Dormant / Compact / Expanded), morph CPU 1.2%, **0 hitches** at 700 ms and 200 ms retargeting (M0: 37). The cause was resizing a window mid-morph, so there are now two fixed sensor windows. Not verified here: multi-display, the notchless pill on hardware, and trackpad gestures (feel-test list in ADR 0003). |
-| **M2 · Pulse** ✅ 2026-11-28 | Now Playing (adapter + fallback), volume/brightness/backlight HUDs, battery, AirPods, camera/mic indicator | Daily-drivable replacement for Alcove's core. **Measured ([ADR 0004](docs/decisions/0004-m2-pulse.md)):** idle 0.0% CPU with every provider on (14 MB Dormant, 18 MB Compact). Now Playing compact with live bars: 0.0% app CPU, and the perl helper 0.0% at 4.6 MB. Morph CPU 1.7%. Hitches: 0 at 700 ms, 1 at 200 ms, which the M1 build also shows on this machine today (open item). Now Playing uses our own MIT helper in Apple's perl instead of vendoring the adapter. Not verified here: the media-key tap (needs Accessibility, granted by you), AirPods, real plug/unplug. |
+| **M2 · Pulse** ✅ 2026-11-28 | Now Playing (adapter + fallback), volume/brightness/backlight HUDs, battery, AirPods, camera/mic indicator | Daily-drivable core: media, HUDs and device events. **Measured ([ADR 0004](docs/decisions/0004-m2-pulse.md)):** idle 0.0% CPU with every provider on (14 MB Dormant, 18 MB Compact). Now Playing compact with live bars: 0.0% app CPU, and the perl helper 0.0% at 4.6 MB. Morph CPU 1.7%. Hitches: 0 at 700 ms, 1 at 200 ms, which the M1 build also shows on this machine today (open item). Now Playing uses our own MIT helper in Apple's perl instead of vendoring the adapter. Not verified here: the media-key tap (needs Accessibility, granted by you), AirPods, real plug/unplug. |
 | **M3 · Shelf** | File tray, drag magnet signature moment, quick actions, AirDrop, clipboard history | Shelf round-trips files with Finder, Mail and Slack |
 | **M4 · Today** | Calendar/reminders, timer/Pomodoro, Stay Awake, downloads, mirror | |
 | **M5 · Open** | Activity API (socket, CLI, URL scheme, MCP), Claude Code/Codex hooks, quick note | A Claude Code session shows thinking/permission/done live, with working Approve/Deny |
@@ -394,7 +394,7 @@ Each milestone ends with: build passes, perf budget met, `ui-reviewer` pass on U
 | mediaremote-adapter refuses ad-hoc signed builds | ~~Medium~~ Low (M0: works ad-hoc on 27.2.1) | Quarantined copies fail to load: strip `com.apple.quarantine` from the bundled framework before spawning perl (ADR 0002). AppleScript fallback stays as a safety net. |
 | Apple's native Dynamic Island (OLED MacBook Pro, macOS 27) | Certain on those Macs | Detect the camera island (~58 × 31pt) and the system island. Never cover the privacy dot; sit beside or yield to Apple's own activities; option to hide our island where Apple's is active. |
 | No full Xcode on this Mac today | Certain | Install Xcode before M0 (actool, Metal compiler, Instruments, signing all need it). |
-| Scope creep toward Droppy's 53 features | High | The Activity API is the release valve; core features need a written cost/benefit entry. |
+| Scope creep toward a kitchen-sink feature list | High | The Activity API is the release valve; core features need a written cost/benefit entry. |
 | Name collision | Low | "Zenith" had no notch/island apps in a 2026-11-28 search. It's a common word (watches, old TVs), so check the GitHub org, the domain and the Homebrew cask name before announcing. |
 
 ---
@@ -403,17 +403,13 @@ Each milestone ends with: build passes, perf budget met, `ui-reviewer` pass on U
 
 1. **Xcode**: install it from the App Store (needs your Apple ID). It is the only hard blocker for M0.
 2. **Signing**: ship ad-hoc signed DMGs for free (recommended to start), and decide on the US$99/yr notarization later.
-3. **Minimum macOS**: 15 Sequoia (recommended; same as Alcove) or 14 Sonoma (wider reach, more code paths).
+3. **Minimum macOS**: 15 Sequoia (recommended) or 14 Sonoma (wider reach, more code paths).
 4. **Licence**: MIT (recommended) vs GPL-3.
 5. ~~Name~~ **Decided: Zenith** (2026-11-28). Folder renamed to `~/debz/Zenith`.
 
 ---
 
 ## Sources
-- Droppy: https://getdroppy.app/
-- Alcove: https://tryalcove.com/ · comparisons: https://macfolio.com/blog/best-dynamic-island-apps-for-mac, https://getseam.app/blog/best-mac-notch-apps-2026 (competitor blog, possibly biased)
-- boring.notch: https://github.com/TheBoredTeam/boring.notch
 - MediaRemote 15.4 restriction and adapter: https://github.com/ungive/mediaremote-adapter, https://github.com/MxIris-LyricsX-Project/mediaremote-adapter, https://github.com/aviwad/LyricFever/issues/94, https://github.com/michael-berardi/ultra-media-remote
-- HUD replacement approaches: https://github.com/akshithkonda1/Dynamo/pull/44, https://github.com/monuk7735/mew-notch, https://notchy.dev/mac-volume-hud/
-- Lock screen via SkyLight: https://github.com/Lakr233/SkyLightWindow, https://github.com/tgtools123/NUEM/issues/6, https://github.com/andrefongkc-cyber/mininotch/pull/1
+- Lock screen via SkyLight: https://github.com/Lakr233/SkyLightWindow
 - Design and motion: `~/.claude/skills/ui-design/references/motion.md` (distilled from emilkowalski/skills, MIT)

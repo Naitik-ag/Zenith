@@ -3,7 +3,7 @@ import CoreAudio
 import Foundation
 import os
 
-/// Live waveform (Alcove's "Use live waveform"): taps the system output mix with a Core Audio
+/// Live waveform (the "Use live waveform" setting): taps the system output mix with a Core Audio
 /// process tap (macOS 14.2+), splits ~33 ms windows into four frequency bands with a small FFT,
 /// and reports levels ~30×/s. Opt-in: macOS asks for audio-capture permission the first time.
 /// Runs only while media plays and the setting is on; the audio callback does no allocation.

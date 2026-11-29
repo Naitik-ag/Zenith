@@ -2,7 +2,7 @@ import Foundation
 import IslandCore
 import os
 
-/// Focus (Alcove's Focus activity): which Focus is on, with its own name, symbol and colour.
+/// Focus activity: which Focus is on, with its own name, symbol and colour.
 ///
 /// macOS has no public API for this (`INFocusStatusCenter` reported "not focused" with Work on, and
 /// no distributed notification fires; ADR 0012). The Focus database in `~/Library/DoNotDisturb/DB`

@@ -1,0 +1,165 @@
+# AGENTS.md
+
+Guidance for AI coding agents (and humans) working on Zenith. Read this first; it saves you from rediscovering how the app is put together.
+
+## What Zenith is
+
+A native macOS app that turns the MacBook camera notch into a "Dynamic Island". At rest it is invisible, drawn exactly inside the notch. Live activities show as small "ears" either side of the camera. A peek widens the island at notch height for alerts and volume/brightness HUDs. Resting the pointer on the notch opens a panel.
+
+- **Language and frameworks:** Swift 6 with strict concurrency, AppKit for windows, events and the island shape, Core Animation for the morph, SwiftUI for panel content and Settings only.
+- **Minimum OS:** macOS 15 Sequoia. Liquid Glass is used behind `#available(macOS 26, *)`.
+- **Bundle id:** `dev.debz.zenith`. It's an agent app (`LSUIElement`): no Dock icon, a menu-bar status item, and no sandbox (it uses private APIs and global event monitors).
+- **Licence:** MIT. Repository: https://github.com/Redfox-OSS/Zenith.
+
+## Non-negotiables
+
+1. **Performance is a release gate.** At rest Zenith must cost nothing. Run `Tools/perf/perf_gate.sh` (about 5 minutes) after anything that touches rendering, providers or timers. Budgets:
+
+   | Metric | Budget |
+   |---|---|
+   | CPU at rest, over 60 s (dormant and compact) | ≤ 0.05 s |
+   | Idle wakeups | < 1/s |
+   | Memory footprint | < 35 MB |
+   | App CPU while morphing | < 3 % |
+   | Dropped frames when retargeting every 200 ms | 0 |
+
+   The 700 ms hitch count is noisy on some machines; check it against the previous build before blaming a change.
+2. **Events, not polling.** Use CoreAudio listeners, IOKit sources, EventKit, NSWorkspace and distributed notifications, and `Progress` subscriptions. No `Timer`, `TimelineView` or display link while idle. A countdown wakes once per second only while it is visible. A turned-off feature doesn't run at all.
+3. **Zero warnings.** `xcodebuild … build` must stay warning-free under Swift 6 strict concurrency.
+4. **Pure rules go in `IslandCore` and get tests.** Geometry, state machine, arbiter, timers and calendar logic are pure Swift with no AppKit, and are unit-tested.
+5. **Never block the menu bar.** At rest the hit areas cover exactly what is drawn. Zenith hides in full-screen apps, Mission Control and games, and never appears in screenshots or screen sharing (`sharingType = .none`).
+6. **Permissions are progressive.** Ask only when the person turns a feature on. Never ask for Screen Recording.
+7. **Accessibility.** Every control has a VoiceOver label, Reduce Motion swaps springs for fades, figures that change are tabular, and text meets 4.5:1 contrast.
+8. **Repo text never names other apps.** Describe Zenith's design on its own terms.
+
+## Layout
+
+```
+project.yml              XcodeGen spec (the .xcodeproj is generated and git-ignored)
+App/                     @main app: status item, menus, Settings window, install and welcome flow
+  ZenithApp.swift        AppDelegate: wiring, status menu, Settings window, DEBUG preview flags
+  PulseController.swift  Owns every provider; maps preferences to providers; timer/Pomodoro menus
+  Installer.swift        Move-to-Applications (staged copy, quarantine cleared, DMG ejected, relaunch)
+  WelcomeWindow.swift    First-run window: move step, welcome step, window flies into the notch
+  ClaudeHooks.swift      Installs/removes Claude Code hooks in ~/.claude/settings.json (with backup)
+  Zenith.entitlements    apple-events + calendars (hardened runtime)
+Packages/
+  IslandCore/            Pure Swift. NotchGeometry, IslandShape (IslandLayout, IslandPathBuilder),
+                         IslandStateMachine, Activity + ActivityArbiter, MotionTokens, SpringSolver,
+                         TimerModel (TimerRules, PomodoroPlan), CalendarModel, WeatherModel, DeviceArt,
+                         IslandMaterial, IdleActivity, PeekQueue, ShelfModel, KeepAwakeRules
+  IslandRender/          AppKit + Core Animation. IslandController (windows, morphs, pages, drags),
+                         IslandCoordinator (the ActivitySink; arbiter, peeks, suppression),
+                         IslandSurfaceView (CAShapeLayer island, materials), CompactLayers (ears,
+                         bubbles), ContentHost (SwiftUI host + mask), DragWatcher, SystemObservers
+                         (Mission Control, games), Panels (NSPanel subclasses), HotKeys
+  IslandUI/              SwiftUI. IslandContentView (panel), PulseViews (HUD/alert ears), CalendarHome,
+                         TrayView, SettingsPages/SettingsView, Preferences (ZenithPreferences), Tokens
+  Providers/             Event sources that feed the ActivitySink:
+                         NowPlaying/ (helper stream, artwork, waveform, Music/Spotify scripting)
+                         HUD/ (media-key tap, volume, brightness, keyboard backlight, outputs)
+                         System/ (battery, Bluetooth, wired audio, privacy indicator, Focus, Keep Awake,
+                         timers, downloads, idle activity), Calendar/, Weather/
+  Platform/              Private API shims (dlopen + symbol checks): SkyLight space, private symbols
+  ActivityAPI/           Unix-socket server, message types, Claude Code session mapping
+Helpers/NowPlaying/      libZenithNowPlaying.dylib + nowplaying.pl (loaded by /usr/bin/perl)
+Tools/
+  cli/zenith             The `zenith` CLI (bundled in the app's Resources)
+  cli/claude-code-hook.sh
+  perf/                  perf_gate.sh, measure.sh, hitch analysis scripts
+  release/               make_dmg.sh, dmg_background.swift, dmg_settings.py (dmgbuild)
+  icon/make_icon.swift   Draws the app icon (style "glow" ships)
+Tests/                   IslandCoreTests (XCTest + Swift Testing), ProvidersTests
+docs/decisions/          ADRs, one per milestone or significant decision (0001–0013)
+docs/releases/           Release notes per version
+PLAN.md                  Product and engineering plan (states, budgets, roadmap)
+design.md                Design language: shape, colour, type, motion, components
+setup.md                 Build-from-scratch prompt and environment setup
+INSTALL.md               End-user install guide
+```
+
+## Build, run, test
+
+```bash
+brew install xcodegen          # once
+xcodegen generate              # after editing project.yml or adding/removing files
+xcodebuild -project Zenith.xcodeproj -scheme Zenith -configuration Debug -derivedDataPath build/dd build
+open build/dd/Build/Products/Debug/Zenith.app
+xcodebuild -project Zenith.xcodeproj -scheme Zenith -derivedDataPath build/dd test
+```
+
+- Only one Zenith runs at a time. A second launch quits itself, unless it was opened from a disk image, in which case it replaces the running copy. Quit the running one (`pkill -x Zenith`) before launching a build.
+- **Signing.** Public and source builds are ad-hoc signed (`Config/Signing.xcconfig`). macOS ties the Accessibility grant to the signature, so ad-hoc rebuilds lose it. For a stable local identity, create the git-ignored `Config/Local.xcconfig` and `Config/Local.requirements` (instructions are in `Config/Signing.xcconfig`). **Never commit those two files.**
+- **Releases.** Run `Tools/release/make_dmg.sh`. With a Developer ID it signs, notarizes and staples. Without one it makes a "friends" build signed with the local identity, so permissions survive updates. It fails if `get-task-allow` leaks into Release. Bump `CFBundleShortVersionString` and `CFBundleVersion` in `project.yml`, write `docs/releases/<version>.md`, then publish with `gh release create`, attaching the DMG and its `.sha256`.
+
+## Architecture in one page
+
+**Windows** (all non-activating `NSPanel`s above the menu bar):
+
+| Window | Purpose |
+|---|---|
+| Sensor | The notch rect. Hover/click detection; always present |
+| Ears | The compact width while compact, so the ears and bubbles are clickable |
+| Stage | Fixed at the largest panel size plus spring headroom, never resized per frame. Draws the island (CAShapeLayer) and hosts SwiftUI content. Ignores the mouse unless open |
+| Catcher, drop strip | Shown only during a file drag, so drops land even over full-screen apps |
+
+The island windows live in a private SkyLight space so they sit above full-screen apps. Drops can't reach that space, which is why the catcher window exists.
+
+**States** (`IslandStateMachine`): `dormant` (inside the notch), `compact` (ears), `peek` (alerts and HUDs widen the island at notch height), `expanded` (panel). Every state is an `IslandShapeSpec`: body width, height, corner radius and shoulder radius. `IslandPathBuilder` emits the same 14 path elements for every spec, so Core Animation interpolates any two natively.
+
+**Morph engine:** `CASpringAnimation` on the shape's path, run in the render server, so the app does almost no work per frame. Retargeting mid-flight carries the momentum over. The springs are `MotionTokens` (`islandExpand` 0.34 s / ζ 0.80, `islandCollapse` 0.36 / 0.80, `islandPeek` 0.32 / 0.72, `hoverLift` scale 1.075). When collapsing, the ears wait until the shape is back at the notch.
+
+**Activities:** providers call the `ActivitySink` (`IslandCoordinator`): `upsert`, `end`, `peek(_:duration:)`, `showLevel`. `ActivityArbiter` picks the primary by priority (`critical > hud > call > timerEnding > media > ambient`, with `idle = -1` never shown as a bubble). Up to two more show as side bubbles. An `Activity` carries title, subtitle, symbol, trailing text or symbol, progress, tint, artwork, media state, level, action title and a 5-way `ActivityTint`.
+
+**Compact ears:** each ear is at least 40 pt and grows to fit its text: 8 pt clear of the camera, 10 pt from the outer edge, at most 100 pt (`IslandLayout.compactEar(fittingText:)`). Within one activity an ear only grows, so a countdown never makes the menu bar jump.
+
+**Open panel:** a fixed width of 440 pt, content-sized height, capped at `IslandLayout.expandedSize` (640 × 240). The camera band at the top has the clock and a Home/Tray switch to the left of the camera and the battery to the right. Each side is limited to the ear width, so nothing hides under the camera. Pages (`PanelPages.list`) are the live activities plus the calendar. Swipe sideways or use the page dots to switch. The file tray is reached only through the switch beside the time.
+
+**Materials:** `IslandMaterial` is Black, Frosted, Glass or Blur. An `NSVisualEffectView` behind the surface is masked by a follower of the morph path, with a gradient tint mask. It shows only while the panel is open.
+
+**Now Playing:** since macOS 15.4, MediaRemote only answers Apple-signed processes. `libZenithNowPlaying.dylib` is loaded into `/usr/bin/perl` (`nowplaying.pl`) and streams JSON over a pipe. It runs only while Now Playing is on, and restarts with backoff if it dies (ADR 0002).
+
+**HUD:** a `CGEventTap` media-key tap (needs Accessibility) replaces the system volume, brightness and keyboard-backlight pop-ups. Keys Zenith can't handle pass through to macOS.
+
+**Activity API:** a Unix socket at `~/Library/Application Support/Zenith/zenith.sock` (folder 0700, socket 0600, `getpeereid` check). Messages are newline-delimited JSON with ops `upsert`/`show`, `peek`, `end` and `claude`. API activity ids are prefixed `api.`. The `zenith` CLI wraps it. Claude Code hooks map `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Notification`, `Stop` and `SessionEnd` to activities (`ClaudeSessions`).
+
+**Preferences:** `ZenithPreferences.shared` (`@Observable`, backed by UserDefaults). Each property saves itself in `didSet`. Integer and Bool readers accept strings, so launch arguments like `-pomodoroFocus 50` work.
+
+## Debug and screenshot flags
+
+Pass these as launch arguments (`open -n Zenith.app --args -Flag VALUE`). Most are DEBUG-only.
+
+| Flag | Effect |
+|---|---|
+| `-ZenithAllowCapture YES` | Lets screenshots and screen recordings see the island (it is hidden from capture by default) |
+| `-ZenithDemo YES` | Sample activities (used by the perf gate) |
+| `-ZenithNoProviders YES` | Bare surface, no providers (perf isolation) |
+| `-ZenithPreviewExpanded YES`, `-ZenithPreviewFlip N`, `-ZenithPreviewPeek oppo\|wired\|…`, `-ZenithPreviewLevel 0.62`, `-ZenithPreviewTray YES`, `-ZenithPreviewCalendar…` | Open states for screenshots |
+| `-ZenithTimer N`, `-ZenithPomodoro YES` | Start a timer or a Pomodoro |
+| `-ZenithOpenSettings YES -ZenithSettingsTab utilities` | Open Settings on a page (`general`, `appearance`, `live`, `hud`, `calendar`, `system`, `utilities`, `integrations`, `about`) |
+| `-ZenithShowInstall YES`, `-ZenithShowWelcome YES` | Show the move or welcome step |
+| `-ZenithDragTrace YES` | File-drag tracing to `/tmp/zenith-drag.log` |
+| `-ZenithOutline YES`, `-ZenithDebugOverlay YES` | Draw the shape outline and the debug overlay |
+| `-ZenithBenchmarkCycles N -ZenithBenchmarkIntervalMs MS` | Morph benchmark driver (perf tools) |
+
+The island is hidden from screen capture, so screenshots need `-ZenithAllowCapture YES`. Screenshots also show the pixels under the hardware notch: content that looks fine in a screenshot can still sit under the camera on a real screen. Check geometry against `layout.notch`, not by eye.
+
+## Conventions
+
+- **Code style.** Small types, `@MainActor` for UI and providers, `nonisolated` pure helpers. Comments explain *why*, and cost notes sit at the top of providers ("one wakeup a second while visible").
+- **Design.** Follow `design.md`. Use `IslandTokens` (colour, font, spacing, glyph sizes) and `MotionTokens`, and don't hard-code values those already cover. Panels start from the smallest form that works.
+- **Copy.** Plain and short. British spellings in docs ("colour", "behaviour"), US in API names.
+- **Decisions.** Add an ADR in `docs/decisions/NNNN-*.md` for anything with trade-offs or measurements.
+- **Tests.** New pure rules get tests in `Tests/IslandCoreTests`. Swift Testing (`@Test`, `#expect`) for new suites. Compare CGFloat results with `CGFloat(…)` literals.
+- **Commits.** One topic per commit, imperative summary. Never commit `Config/Local.*`, build output or secrets.
+- **Testing on a real screen.** Notch sizes differ (13"/15" Air, 14"/16" Pro, any scaling). Geometry comes from `NSScreen.auxiliaryTopLeftArea`/`auxiliaryTopRightArea` and `safeAreaInsets`. Never hard-code a notch width.
+
+## Gotchas
+
+- `NSScreen.auxiliaryTopLeftArea`/`auxiliaryTopRightArea` define the notch. If they are missing, the island becomes a floating pill.
+- Changing `IslandLayout` must go through `surface.setPanel(layout:)` / `setCompactEar(layout:token:)` / `update(layout:state:)`. Paths are cached per state, and a morph never builds a path.
+- Don't resize the stage window per frame; it's fixed on purpose.
+- File drags: the stage is in the SkyLight space, so drops need the catcher window, and Dock or full-screen drags need the drop strip. `DragWatcher` polls only while a mouse button is held.
+- Synthetic drags (scripted mouse) release early; test drags by hand.
+- `CATextLayer` text frames need the measured width plus 1 pt, or the text truncates.
+- `xcodebuild` sometimes prints `error: the following command failed with exit code 0 but produced no further output`. That is noise from the App Intents metadata step.

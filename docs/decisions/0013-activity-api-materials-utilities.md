@@ -78,7 +78,7 @@ When the panel or an alert closes, the compact ears and side bubbles now wait un
 notch: their fade-in starts after half the spring's settling time, at most 0.34 s, and not at all under Reduce
 Motion. Before, they faded in at once and showed beside a panel that was still shrinking.
 
-The Settings window was also made frosted like Alcove's. The page's name moved into the title bar, and each
+The Settings window was also made frosted, so the desktop glows through. The page's name moved into the title bar, and each
 feature's main switch got its own icon tile.
 
 ## File drags, measured on device (follow-up)

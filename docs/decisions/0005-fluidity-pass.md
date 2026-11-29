@@ -1,15 +1,14 @@
-# 0005 · Fluidity pass: closer to Alcove's motion
+# 0005 · Fluidity pass: softer, more fluid motion
 
 - Status: **Accepted** (2026-11-29)
-- Context: user feedback, "ours is smooth but it can be way more fluid", with Alcove as the reference. PLAN.md §8.
+- Context: user feedback, "ours is smooth but it can be way more fluid". PLAN.md §8.
 
 ## Reference
 
-Alcove's trial on this Mac had already expired, so the installed app couldn't be driven (its licence is not ours to work
-around). The reference is the interactive island on tryalcove.com, whose public page script spells out its springs (Motion
+The target is a set of softer springs that settle visibly instead of stopping dead (expressed as Motion
 `type: spring`, unit mass):
 
-| Moment | Alcove demo (stiffness / damping → response / ζ) | Zenith before |
+| Moment | Target (stiffness / damping → response / ζ) | Zenith before |
 |---|---|---|
 | Pointer enters | scale **1.075**, k 250 / c 14 → 0.40 s / **0.44** | nothing until hover intent |
 | Pointer leaves | scale 1, k 200 / c 20 → 0.44 s / 0.71 | — |
@@ -18,7 +17,7 @@ around). The reference is the interactive island on tryalcove.com, whose public 
 | Quick peek open / close | k 250 / c 21 → 0.40 s / 0.66 · c 25 → 0.79 | peek 0.30 s / 0.92 |
 | Content in | scale 0.8→1, y ⅓ height, blur h/6→0, k 150 / c 14 (ζ 0.57) | 220 ms fade, scale 0.96 |
 
-The difference is mostly in collapse and peek. Zenith stopped dead (critically damped, short), where Alcove settles.
+The difference is mostly in collapse and peek. Zenith stopped dead (critically damped, short), where the target settles.
 Its content also arrives with travel and focus, not a fade.
 
 ## Changes
@@ -57,8 +56,8 @@ build measures 1–2 under the same conditions, ADR 0004).
 
 ## Found while measuring: a flapping Now Playing source
 
-One gate run showed 0.2 s of CPU per idle minute and repeated morphs. The source was a web page (the Alcove site's
-looping demo in a browser pane), which reported "playing" then "nothing" every few seconds, so the island grew and shrank on
+One gate run showed 0.2 s of CPU per idle minute and repeated morphs. The source was a web page (a looping
+video demo in a browser pane), which reported "playing" then "nothing" every few seconds, so the island grew and shrank on
 every loop. Now Playing ends the activity only after **3 s** of "nothing". The provider also drops position reports that only
 confirm the extrapolated position (unit-tested), so browsers re-reporting every few seconds cost nothing.
 

@@ -12,7 +12,7 @@ enum LevelHUDView {
     static func percent(_ v: Double) -> Int { Int((min(1, max(0, v)) * 100).rounded()) }
 }
 
-/// The level HUD as Alcove draws it: the island widens at notch height. Left ear: glyph and an
+/// The level HUD: the island widens at notch height. Left ear: glyph and an
 /// optional label (name or device); right ear: the bar and an optional value. Styled per HUD kind
 /// (Settings › HUDs). Ear width is measured from the content (`HUDMetrics`), never squeezed.
 struct LevelEarsView: View {
@@ -163,7 +163,7 @@ struct AlertEarsView: View {
     let activity: Activity
     let cameraWidth: CGFloat
 
-    /// Both ears take the activity's colour (Alcove); without one (Off, Ended, Disconnected) they're grey.
+    /// Both ears take the activity's colour; without one (Off, Ended, Disconnected) they're grey.
     private var tint: Color { activity.tint.map(Color.init) ?? IslandTokens.Color.secondary }
 
     var body: some View {
@@ -401,7 +401,7 @@ struct TrackPeekView: View {
     }
 }
 
-/// Expanded Now Playing, laid out like Alcove's player (docs/design/alcove-reference.md):
+/// Expanded Now Playing (layout in design.md):
 /// art · title over artist · live bars, then the scrubber, then five controls across the width.
 struct MediaCard: View {
     let activity: Activity
@@ -434,7 +434,7 @@ struct MediaCard: View {
                 Spacer(minLength: IslandTokens.Space.s)
                 ModeGlyphs(media: media, revealed: hovering, onAction: onAction)
                     .frame(maxHeight: Self.artSize, alignment: .top)
-                // Grey like Alcove's: the art is the colour in this panel. Static colour, not a dynamic
+                // Grey: the art is the colour in this panel. Static colour, not a dynamic
                 // NSColor, so it can't resolve against a Light-mode appearance.
                 NowPlayingBars(playing: media.isPlaying, color: NSColor(white: 1, alpha: 0.6))
                     .frame(width: 19, height: 16)
@@ -459,7 +459,7 @@ extension NSColor {
     convenience init(_ tint: ActivityTint) { self.init(srgbRed: tint.red, green: tint.green, blue: tint.blue, alpha: 1) }
 }
 
-/// "E" after explicit titles, like Music and Alcove.
+/// "E" after explicit titles, like Music.
 struct ExplicitBadge: View {
     var body: some View {
         Image(systemName: "e.square.fill")
@@ -470,7 +470,7 @@ struct ExplicitBadge: View {
 }
 
 /// Shuffle / repeat: shown while on, and (dimmed) while the pointer is over the panel, so they
-/// can be found and clicked; the idle panel stays as clean as Alcove's.
+/// can be found and clicked; the idle panel stays clean.
 struct ModeGlyphs: View {
     let media: MediaState
     let revealed: Bool
@@ -574,7 +574,7 @@ struct Scrubber: View {
                 }
                 if duration > 0 {
                     GeometryReader { geo in
-                        // Light grey fill like Alcove's: the scrubber is chrome, the art carries the colour.
+                        // Light grey fill: the scrubber is chrome, the art carries the colour.
                         LevelBar(value: fraction, tint: IslandTokens.scrubFill)
                             .opacity(seekable ? 1 : 0.5)
                             .frame(height: hovering || dragFraction != nil ? 7 : 5)

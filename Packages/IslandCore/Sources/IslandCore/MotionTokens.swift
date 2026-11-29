@@ -43,10 +43,10 @@ public struct SpringToken: Sendable, Equatable {
     }
 }
 
-/// Motion tokens from PLAN.md §8, retuned in the fluidity pass (2026-11-29) toward the feel of
-/// Alcove's own demo (softer responses, a visible settle on every change; see ADR 0005).
+/// Motion tokens from PLAN.md §8, retuned in the fluidity pass (2026-11-29) toward a softer,
+/// more fluid feel (gentler responses, a visible settle on every change; see ADR 0005).
 public enum MotionTokens {
-    /// Alcove opens to near-final size in ≈ 0.2 s (frame-stepped, docs/design/alcove-reference.md).
+    /// The island opens to near-final size in ≈ 0.2 s (see design.md).
     public static let islandExpand = SpringToken(response: 0.34, dampingRatio: 0.80)
     /// Collapse settles too (≈2% overshoot): a liquid surface coming to rest, not a shutter.
     public static let islandCollapse = SpringToken(response: 0.36, dampingRatio: 0.80)
@@ -79,7 +79,7 @@ public enum MotionTokens {
     }
 }
 
-/// Alcove's "Animation speed": how quickly the island moves between states. Smooth is the tuned
+/// "Animation speed": how quickly the island moves between states. Smooth is the tuned
 /// default; Fast shortens every spring and settles a little firmer; Instant is a near-cut that still
 /// moves enough (≈ 0.1 s, no overshoot) for the eye to follow where things went.
 public enum MotionSpeed: String, CaseIterable, Sendable {

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The open island's surface (Alcove's island styles). Black matches the camera housing and is
+/// The open island's surface (island styles). Black matches the camera housing and is
 /// the default. The others show the desktop through a dark blur while the panel is open; the
 /// band beside the camera always stays solid black so the island still reads as the notch.
 public enum IslandMaterial: String, CaseIterable, Sendable, Codable {

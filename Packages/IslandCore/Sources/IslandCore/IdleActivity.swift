@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the closed island shows when nothing is live (Alcove's idle activity). Off by default:
+/// What the closed island shows when nothing is live (the idle activity). Off by default:
 /// an empty notch is the calmest state.
 public enum IdleActivity: String, CaseIterable, Sendable, Codable {
     case off, battery, clock, date

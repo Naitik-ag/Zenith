@@ -14,14 +14,14 @@ public final class ZenithPreferences {
     public var displayMode: DisplayMode { didSet { save(displayMode.rawValue, "displayMode") } }
     public var showInFullScreen: Bool { didSet { save(showInFullScreen, "showInFullScreen") } }
     public var hapticsEnabled: Bool { didSet { save(hapticsEnabled, "hapticsEnabled") } }
-    /// How long the pointer rests on the notch before the island opens (Alcove's "Hover duration").
+    /// How long the pointer rests on the notch before the island opens ("Hover duration").
     public var hoverDelayMs: Int { didSet { save(hoverDelayMs, "hoverDelayMs") } }
     public var showSideBubbles: Bool { didSet { save(showSideBubbles, "showSideBubbles") } }
     /// A custom accent ("#RRGGBB"); empty follows the macOS accent colour.
     public var accentHex: String { didSet { save(accentHex, "accentHex") } }
     /// The custom accent, lifted to read on black (nil = the system accent).
     public var accentTint: ActivityTint? { ActivityTint(hex: accentHex)?.readableOnBlack }
-    /// Alcove's animation speed: Smooth (tuned default), Fast, Instant.
+    /// Animation speed: Smooth (tuned default), Fast, Instant.
     public var motionSpeed: MotionSpeed { didSet { save(motionSpeed.rawValue, "motionSpeed") } }
     /// How long alerts (charging, AirPods, track changes) stay before the island settles, in seconds.
     public var peekSeconds: Double { didSet { save(peekSeconds, "peekSeconds") } }
@@ -47,7 +47,7 @@ public final class ZenithPreferences {
     public var trackChangePeeks: Bool { didSet { save(trackChangePeeks, "trackChangePeeks") } }
     /// Hide "(Remastered 2011)", "- Radio Edit" etc. in titles.
     public var cleanMediaTitles: Bool { didSet { save(cleanMediaTitles, "cleanMediaTitles") } }
-    // Calendar (Alcove's calendar activity). Off until turned on: it asks for Calendar access.
+    // Calendar activity. Off until turned on: it asks for Calendar access.
     public var calendarEnabled: Bool { didSet { save(calendarEnabled, "calendarEnabled") } }
     /// Minutes before an event that its countdown appears.
     public var calendarLeadMinutes: Int { didSet { save(calendarLeadMinutes, "calendarLeadMinutes") } }
@@ -55,7 +55,7 @@ public final class ZenithPreferences {
     /// Calendar identifiers to leave out (empty = show all).
     public var hiddenCalendars: Set<String> { didSet { defaults.set(Array(hiddenCalendars), forKey: "hiddenCalendars") } }
 
-    // HUD styles (Alcove's HUD options): one per kind, or one shared when linked.
+    // HUD styles: one per kind, or one shared when linked.
     public var linkHUDStyles: Bool { didSet { save(linkHUDStyles, "linkHUDStyles") } }
     public var hudStyles: [LevelState.Kind: HUDStyle] {
         didSet {
@@ -122,7 +122,7 @@ public final class ZenithPreferences {
     /// Wired earphones and USB audio plugging in and out (no permission needed).
     public var wiredDevicesEnabled: Bool { didSet { save(wiredDevicesEnabled, "wiredDevicesEnabled") } }
     public var bluetoothDevicesEnabled: Bool { didSet { save(bluetoothDevicesEnabled, "bluetoothDevicesEnabled") } }
-    /// Drag files onto the notch to keep them in the tray (Alcove's File Tray).
+    /// Drag files onto the notch to keep them in the tray (the File Tray).
     public var fileTrayEnabled: Bool { didSet { save(fileTrayEnabled, "fileTrayEnabled") } }
 
     public init(defaults: UserDefaults = .standard) {

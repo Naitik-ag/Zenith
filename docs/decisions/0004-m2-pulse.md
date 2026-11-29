@@ -15,7 +15,7 @@
 
 Every source is an OS callback or notification. Nothing polls.
 
-## The system HUD replacement (user request: "like Alcove: no macOS popup, only ours")
+## The system HUD replacement (user request: "no macOS popup, only ours")
 
 - The tap sees the volume, brightness and keyboard-light keys before macOS does. Zenith consumes a key
   **only when it can both apply the change and show it**. Otherwise the key goes on to macOS, which shows its own HUD:

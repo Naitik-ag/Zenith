@@ -282,7 +282,7 @@ public struct LevelState: Sendable, Equatable {
     }
 }
 
-/// How a level HUD looks (Alcove's HUD options). Codable, stored per HUD kind in preferences.
+/// How a level HUD looks (HUD style options). Codable, stored per HUD kind in preferences.
 public struct HUDStyle: Sendable, Equatable, Codable, Hashable {
     public enum Color: String, Sendable, Codable, CaseIterable { case white, accent, colored }
     public enum Label: String, Sendable, Codable, CaseIterable { case title, device, none }

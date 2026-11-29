@@ -2,11 +2,11 @@ import AppKit
 import IslandCore
 import SwiftUI
 
-/// What the panel shows when nothing is live (docs/design/alcove-reference.md, "Idle panel"):
+/// What the panel shows when nothing is live (design.md, "Idle panel"):
 /// the day on the left with its events, the month on the right with a dot on days that have
 /// events. Click a day to open it: a ring springs to it and the day's column blurs across; click
 /// it again (or today) to come back. Redraws once a minute, only while the panel is open. The grid
-/// follows the locale's first weekday (Alcove is Monday-first; following the locale is intentional).
+/// follows the locale's first weekday (following the locale rather than fixing Monday-first is intentional).
 struct CalendarHome: View {
     static let red = Color(ActivityTint.red)
     let state: CalendarPanelState

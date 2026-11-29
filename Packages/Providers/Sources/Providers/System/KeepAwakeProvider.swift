@@ -4,7 +4,7 @@ import IOKit.pwr_mgt
 import IslandCore
 import os
 
-/// Keep Awake (Alcove's utility, PLAN §3.4): stops the Mac sleeping, and optionally the display,
+/// Keep Awake (utility, PLAN §3.4): stops the Mac sleeping, and optionally the display,
 /// for a while or until turned off. A coffee-cup activity shows it in the island.
 ///
 /// Cost: one `IOPMAssertion` while on, and one sleeping task that wakes only when the compact label
@@ -88,7 +88,7 @@ public final class KeepAwakeProvider {
     }
 }
 
-/// Hourly chime (Alcove's utility): a soft sound on the hour, quiet from 22:00 to 08:00.
+/// Hourly chime (utility): a soft sound on the hour, quiet from 22:00 to 08:00.
 /// One wakeup per hour while on.
 @MainActor
 public final class HourlyChime {

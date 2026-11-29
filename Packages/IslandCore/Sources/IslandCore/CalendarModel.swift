@@ -64,7 +64,7 @@ public struct CalendarSnapshot: Sendable, Equatable {
 
 /// What the idle panel's calendar side can show.
 public enum CalendarPanelState: Sendable, Equatable {
-    /// Calendar is off: the day and month only (Alcove's look).
+    /// Calendar is off: the day and month only, for a clean look.
     case off
     /// The user refused Calendar access.
     case denied

@@ -1,7 +1,7 @@
 # 0009 · File tray
 
 - Status: **Accepted** (2026-11-29)
-- Context: PLAN.md §3.3 (Shelf) and §4.2 (drag-and-drop); Alcove's File Tray (§3.8)
+- Context: PLAN.md §3.3 (Shelf) and §4.2 (drag-and-drop); File Tray (§3.8)
 
 ## What it does
 

@@ -1,7 +1,7 @@
 # 0012 · Focus, weather, custom accent, alerts in the ears
 
 - Status: **Accepted** (2026-11-29)
-- Context: PLAN.md §3.8 (Alcove's Focus, Weather and Appearance rows); user requests on 2026-11-29
+- Context: PLAN.md §3.8 (Focus, Weather and Appearance rows); user requests on 2026-11-29
 
 ## Focus (opt-in, Full Disk Access)
 
@@ -53,7 +53,7 @@ The user asked for alerts to behave like the volume HUD, so all peeks now use `P
 
 ## ui-reviewer findings (fixed)
 
-- **Alert colours:** values in the ears take the activity's tint, matching the open card and Alcove. Off, Ended and Disconnected have no tint and read grey.
+- **Alert colours:** values in the ears take the activity's tint, matching the open card. Off, Ended and Disconnected have no tint and read grey.
 - **Alert size:** ears are capped at 160 pt each, so an alert can't cover the menu bar. Device names lose the owner ("Debayan's AirPods Pro Max" becomes "AirPods Pro Max"). The 36 pt mini bar is gone; the tinted percentage says it.
 - **VoiceOver:** it announces the value the ears show ("Work, On"; "Work, Off").
 - **Focus Off peek:** it keeps the mode's name and symbol, in grey.

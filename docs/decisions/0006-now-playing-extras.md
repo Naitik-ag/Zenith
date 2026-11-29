@@ -1,7 +1,7 @@
 # 0006 · Now Playing extras: favourite, shuffle, repeat, speed, skip, live waveform
 
 - Status: **Accepted** (2026-11-29)
-- Context: PLAN.md §3.8 (Alcove parity, Now Playing rows); follows [0004](0004-m2-pulse.md)
+- Context: PLAN.md §3.8 (feature parity goals, Now Playing rows); follows [0004](0004-m2-pulse.md)
 
 ## What players actually expose (probed on macOS 27.2)
 
@@ -26,7 +26,7 @@ Advance commands 6/7 are used where a player offers them; otherwise the set-mode
 - After that, the state is re-read when the panel opens, and never before permission exists, so it never prompts on its own.
 - Scripts run on a background queue, because AppleScript blocks while the prompt is up.
 
-## UI (Alcove's layout, docs/design/alcove-reference.md)
+## UI (layout per [design.md](../../design.md))
 
 - **Controls row:** ★ favourite (when supported) · ⏮ · ⏯ · ⏭ · AirPlay output.
   - Without favourites, the left slot shows the source app.

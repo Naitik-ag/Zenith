@@ -96,7 +96,7 @@ public struct IslandLayout: Sendable, Equatable {
     public var panelSize: CGSize
 
     /// How Peek looks. Alerts drop a row under the notch; level HUDs (volume, brightness) widen the
-    /// island sideways at notch height and never hang below the menu bar (Alcove's HUD shape).
+    /// island sideways at notch height and never hang below the menu bar (the HUD shape).
     public enum PeekStyle: Sendable, Equatable {
         case row
         case ears(width: CGFloat)

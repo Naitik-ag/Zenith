@@ -56,7 +56,7 @@ public struct SettingsView: View {
                 .navigationTitle(page.title)
                 .toolbar { PageTitleItem(page: page) }
         }
-        // The whole window is frosted: the desktop glows through, as in Alcove.
+        // The whole window is frosted: the desktop glows through.
         .background(WindowMaterial().ignoresSafeArea())
         .frame(width: 860, height: 660)
         .onAppear(perform: refresh)
@@ -228,7 +228,7 @@ struct IconTile: View {
     }
 }
 
-/// The page's name in the title bar, like System Settings and Alcove (no capsule behind it).
+/// The page's name in the title bar, like System Settings (no capsule behind it).
 struct PageTitleItem: ToolbarContent {
     let page: SettingsPage
 
@@ -280,7 +280,7 @@ struct SettingsForm<Content: View>: View {
     }
 }
 
-/// A feature's main switch, with its icon tile (Alcove's rows): sub-options below it stay plain.
+/// A feature's main switch, with its icon tile: sub-options below it stay plain.
 struct FeatureToggle: View {
     let symbol: String
     let color: Color

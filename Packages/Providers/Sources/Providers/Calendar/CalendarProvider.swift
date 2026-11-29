@@ -3,7 +3,7 @@ import EventKit
 import IslandCore
 import os
 
-/// Calendar events (PLAN.md §3.4, Alcove's calendar): a countdown activity before each timed event,
+/// Calendar events (PLAN.md §3.4): a countdown activity before each timed event,
 /// a "starting now" peek (with Join for Zoom/Meet/Teams), and the month's events for the idle panel.
 ///
 /// Event-driven: EventKit's change notification, the day changing, waking from sleep, and one task

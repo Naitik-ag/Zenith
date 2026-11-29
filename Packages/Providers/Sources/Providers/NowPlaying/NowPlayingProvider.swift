@@ -43,7 +43,7 @@ public final class NowPlayingProvider {
 
     /// Peek when the track changes while playing.
     public var peeksOnTrackChange = true
-    /// Drop "(Remastered 2011)", "- Radio Edit" and the like from titles (Alcove's "hide title extras").
+    /// Drop "(Remastered 2011)", "- Radio Edit" and the like from titles (the "hide title extras" setting).
     public var cleansTitles = false
     /// Hide the activity while the playing app is frontmost (you're already looking at it).
     public var hidesWhileSourceActive = false {
