@@ -13,7 +13,10 @@ public enum IslandTokens {
         public static let separator = SwiftUI.Color.white.opacity(0.12)
         /// Card fill on black; solid, so Reduce Transparency needs no special case in M1.
         public static let card = SwiftUI.Color(white: 0.11)
-        public static let accent = SwiftUI.Color.accentColor
+        /// The user's accent (Settings › Appearance), or the macOS accent colour.
+        @MainActor public static var accent: SwiftUI.Color {
+            ZenithPreferences.shared.accentTint.map { SwiftUI.Color(.sRGB, red: $0.red, green: $0.green, blue: $0.blue) } ?? .accentColor
+        }
     }
 
     public enum Font {

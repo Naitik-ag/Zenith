@@ -17,6 +17,10 @@ public final class ZenithPreferences {
     /// How long the pointer rests on the notch before the island opens (Alcove's "Hover duration").
     public var hoverDelayMs: Int { didSet { save(hoverDelayMs, "hoverDelayMs") } }
     public var showSideBubbles: Bool { didSet { save(showSideBubbles, "showSideBubbles") } }
+    /// A custom accent ("#RRGGBB"); empty follows the macOS accent colour.
+    public var accentHex: String { didSet { save(accentHex, "accentHex") } }
+    /// The custom accent, lifted to read on black (nil = the system accent).
+    public var accentTint: ActivityTint? { ActivityTint(hex: accentHex)?.readableOnBlack }
     /// Alcove's animation speed: Smooth (tuned default), Fast, Instant.
     public var motionSpeed: MotionSpeed { didSet { save(motionSpeed.rawValue, "motionSpeed") } }
     /// How long alerts (charging, AirPods, track changes) stay before the island settles, in seconds.
@@ -76,6 +80,14 @@ public final class ZenithPreferences {
     public var batterySounds: Bool { didSet { save(batterySounds, "batterySounds") } }
     /// Keep Awake also keeps the display on (off = only the Mac stays awake).
     public var keepAwakeDisplay: Bool { didSet { save(keepAwakeDisplay, "keepAwakeDisplay") } }
+    /// Show the active Focus (needs Full Disk Access; off until turned on).
+    public var focusEnabled: Bool { didSet { save(focusEnabled, "focusEnabled") } }
+    /// Today's weather in the open panel (Open-Meteo; off until turned on).
+    public var weatherEnabled: Bool { didSet { save(weatherEnabled, "weatherEnabled") } }
+    /// The looked-up place ("Kolkata, India") and its coordinates. Empty until the user picks a city.
+    public var weatherPlace: String { didSet { save(weatherPlace, "weatherPlace") } }
+    public var weatherLatitude: Double { didSet { save(weatherLatitude, "weatherLatitude") } }
+    public var weatherLongitude: Double { didSet { save(weatherLongitude, "weatherLongitude") } }
     /// A soft sound on the hour.
     public var hourlyChime: Bool { didSet { save(hourlyChime, "hourlyChime") } }
     public var privacyIndicatorEnabled: Bool { didSet { save(privacyIndicatorEnabled, "privacyIndicatorEnabled") } }
@@ -92,6 +104,7 @@ public final class ZenithPreferences {
         hapticsEnabled = Self.bool(defaults, "hapticsEnabled", true)
         hoverDelayMs = defaults.object(forKey: "hoverDelayMs") as? Int ?? 30
         showSideBubbles = Self.bool(defaults, "showSideBubbles", true)
+        accentHex = defaults.string(forKey: "accentHex") ?? ""
         motionSpeed = MotionSpeed(rawValue: defaults.string(forKey: "motionSpeed") ?? "") ?? .smooth
         peekSeconds = defaults.object(forKey: "peekSeconds") as? Double ?? 2.0
         showMenuBarIcon = Self.bool(defaults, "showMenuBarIcon", true)
@@ -118,6 +131,11 @@ public final class ZenithPreferences {
         batterySounds = Self.bool(defaults, "batterySounds", false)
         keepAwakeDisplay = Self.bool(defaults, "keepAwakeDisplay", true)
         hourlyChime = Self.bool(defaults, "hourlyChime", false)
+        focusEnabled = Self.bool(defaults, "focusEnabled", false)
+        weatherEnabled = Self.bool(defaults, "weatherEnabled", false)
+        weatherPlace = defaults.string(forKey: "weatherPlace") ?? ""
+        weatherLatitude = defaults.double(forKey: "weatherLatitude")
+        weatherLongitude = defaults.double(forKey: "weatherLongitude")
         privacyIndicatorEnabled = Self.bool(defaults, "privacyIndicatorEnabled", true)
         bluetoothDevicesEnabled = Self.bool(defaults, "bluetoothDevicesEnabled", false)
         fileTrayEnabled = Self.bool(defaults, "fileTrayEnabled", true)

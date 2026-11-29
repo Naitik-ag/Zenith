@@ -21,7 +21,7 @@ final class DemoActivities {
     }
 
     func peekAirPods() {
-        coordinator.peek(Activity(id: "demo.airpods", priority: .hud, title: "AirPods Pro connected",
+        coordinator.peek(Activity(id: "demo.airpods", priority: .hud, title: "AirPods Pro",
                                   subtitle: "82%", symbol: "airpodspro", progress: 0.82), duration: .milliseconds(2500))
     }
 

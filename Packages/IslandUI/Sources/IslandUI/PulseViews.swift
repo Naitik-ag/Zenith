@@ -102,13 +102,96 @@ public enum HUDMetrics {
     }
 }
 
+/// Alert peeks (Focus, devices, charging, track changes…) in the ears at notch height, like the
+/// level HUDs: glyph and name to the left of the camera, the value to the right. Nothing drops
+/// below the menu bar.
+public enum AlertMetrics {
+    static let maxEar: CGFloat = 160
+    nonisolated(unsafe) private static let nsTitleFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
+    nonisolated(unsafe) private static let nsValueFont: NSFont = {
+        let base = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        return NSFont(descriptor: base.fontDescriptor.withDesign(.rounded) ?? base.fontDescriptor, size: 13) ?? base
+    }()
+
+    private static func width(_ s: String, _ f: NSFont) -> CGFloat { ceil((s as NSString).size(withAttributes: [.font: f]).width) }
+
+    /// What the right ear says: the activity's short value, else its subtitle.
+    public static func value(for a: Activity) -> String? { a.trailingText ?? a.subtitle }
+
+
+    /// One ear's width; both ears match so the island stays centred on the camera.
+    public static func earWidth(for a: Activity) -> CGFloat {
+        let i = HUDMetrics.inset
+        let left = i + HUDMetrics.glyphWidth + HUDMetrics.glyphGap + width(a.title, nsTitleFont) + i
+        var right = i + i
+        if a.media != nil { right += 19 }
+        if let v = value(for: a) { right += width(v, nsValueFont) }
+        return min(maxEar, max(64, left, right))
+    }
+}
+
+struct AlertEarsView: View {
+    let activity: Activity
+    let cameraWidth: CGFloat
+
+    /// Both ears take the activity's colour (Alcove); without one (Off, Ended, Disconnected) they're grey.
+    private var tint: Color { activity.tint.map(Color.init) ?? IslandTokens.Color.secondary }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: HUDMetrics.glyphGap) {
+                Group {
+                    if activity.media != nil {
+                        ArtworkView(artwork: activity.artwork, symbol: activity.symbol, size: 18, radius: 5, tint: activity.tint)
+                    } else {
+                        Image(systemName: activity.symbol)
+                            .font(IslandTokens.Glyph.hud)
+                            .foregroundStyle(tint)
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                }
+                .frame(width: HUDMetrics.glyphWidth, alignment: .leading)
+                Text(activity.title)
+                    .font(HUDMetrics.labelFont)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, HUDMetrics.inset)
+
+            Color.clear.frame(width: cameraWidth)
+
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                if let v = AlertMetrics.value(for: activity) {
+                    Text(v)
+                        .font(IslandTokens.Font.compact)
+                        .foregroundStyle(tint)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                if activity.media != nil {
+                    NowPlayingBars(playing: activity.media?.isPlaying ?? false, color: activity.tint.map(NSColor.init) ?? NSColor(white: 1, alpha: 0.6))
+                        .frame(width: 19, height: 16)
+                }
+            }
+            .padding(.trailing, HUDMetrics.inset)
+            .frame(maxWidth: .infinity)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([activity.title, AlertMetrics.value(for: activity)].compactMap { $0 }.joined(separator: ", "))
+    }
+}
+
 /// HUD colours: white (default), the accent (the album's colour while music plays, else the
 /// system accent), or one colour per HUD kind. All ≥ 4.5:1 on black.
+@MainActor
 enum HUDPalette {
     static func fill(_ c: HUDStyle.Color, kind: LevelState.Kind, tint: ActivityTint? = nil) -> Color {
         switch c {
         case .white: IslandTokens.Color.primary
-        case .accent: tint.map(Color.init) ?? IslandTokens.Color.accent
+        case .accent:
+            if let tint { Color(tint) } else { IslandTokens.Color.accent }
         case .colored:
             switch kind {
             case .volume: Color(.sRGB, red: 0.25, green: 0.62, blue: 1.0)    // blue, lifted for 4.5:1 on black

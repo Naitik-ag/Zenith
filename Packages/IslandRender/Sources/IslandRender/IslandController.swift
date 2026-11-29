@@ -162,9 +162,10 @@ public final class ScreenIsland {
     }
 
     public func showPeek(_ activity: Activity) {
-        let style: IslandLayout.PeekStyle = activity.level.map {
-            .ears(width: HUDMetrics.earWidth(style: ZenithPreferences.shared.hudStyle(for: $0.kind), level: $0))
-        } ?? .row
+        // Every peek widens the island at notch height; nothing hangs below the menu bar.
+        let style: IslandLayout.PeekStyle = .ears(width: activity.level.map {
+            HUDMetrics.earWidth(style: ZenithPreferences.shared.hudStyle(for: $0.kind), level: $0)
+        } ?? AlertMetrics.earWidth(for: activity))
         let styleChanged = style != layout.peekStyle
         if styleChanged {
             layout.peekStyle = style
@@ -184,7 +185,7 @@ public final class ScreenIsland {
             apply(machine.handle(.peekStarted))
         }
         NSAccessibility.post(element: sensor.sensorView, notification: .announcementRequested,
-                             userInfo: [.announcement: [activity.title, activity.subtitle].compactMap { $0 }.joined(separator: ", "),
+                             userInfo: [.announcement: [activity.title, activity.level == nil ? AlertMetrics.value(for: activity) : activity.subtitle].compactMap { $0 }.joined(separator: ", "),
                                         // Level HUDs repeat fast: high priority interrupts the previous announcement instead of queueing.
                                         .priority: (activity.level != nil ? NSAccessibilityPriorityLevel.high : .medium).rawValue])
     }

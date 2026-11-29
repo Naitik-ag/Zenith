@@ -63,8 +63,8 @@ public final class KeepAwakeProvider {
         let remaining = endsAt.map { $0.timeIntervalSinceNow }
         if let r = remaining, r <= 0.5 {
             stop()
-            sink?.peek(Activity(id: "keepawake.ended", priority: .hud, title: "Keep Awake ended",
-                                subtitle: "Your Mac can sleep again", symbol: "cup.and.saucer.fill", tint: .orange),
+            sink?.peek(Activity(id: "keepawake.ended", priority: .hud, title: "Keep Awake",
+                                subtitle: "Your Mac can sleep again", symbol: "cup.and.saucer.fill", trailingText: "Ended", tint: .orange),
                        duration: .milliseconds(2000))
             return
         }

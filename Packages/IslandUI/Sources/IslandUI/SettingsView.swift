@@ -11,11 +11,19 @@ public struct PulseStatus {
     /// Calendars to choose from (empty until access is granted).
     public var calendars: @MainActor () -> [CalendarChoice]
     public var calendarDenied: @MainActor () -> Bool
+    /// Focus is on but Zenith can't read the Focus database yet (no Full Disk Access).
+    public var focusNeedsAccess: @MainActor () -> Bool
+    /// Weather: look up a typed city and keep it; returns its name, or nil if not found.
+    public var lookUpCity: @MainActor (String) async -> String?
 
     public init(hudActive: @escaping @MainActor () -> Bool, requestAccessibility: @escaping @MainActor () -> Void,
                 waveformDenied: @escaping @MainActor () -> Bool = { false },
                 calendars: @escaping @MainActor () -> [CalendarChoice] = { [] },
-                calendarDenied: @escaping @MainActor () -> Bool = { false }) {
+                calendarDenied: @escaping @MainActor () -> Bool = { false },
+                focusNeedsAccess: @escaping @MainActor () -> Bool = { false },
+                lookUpCity: @escaping @MainActor (String) async -> String? = { _ in nil }) {
+        self.lookUpCity = lookUpCity
+        self.focusNeedsAccess = focusNeedsAccess
         self.hudActive = hudActive
         self.requestAccessibility = requestAccessibility
         self.waveformDenied = waveformDenied
@@ -171,6 +179,7 @@ struct LiveActivitiesSettings: View {
     @State private var waveformDenied = false
     @State private var calendars: [CalendarChoice] = []
     @State private var calendarDenied = false
+    @State private var focusNeedsAccess = false
 
     var body: some View {
         Form {
@@ -213,6 +222,15 @@ struct LiveActivitiesSettings: View {
                     Text("You're already looking at it. Includes browsers playing video.")
                 }
                 .disabled(!prefs.nowPlayingEnabled)
+            }
+
+            Section("Weather") {
+                Toggle(isOn: $prefs.weatherEnabled) {
+                    Text("Today's weather")
+                    Text("Beside the camera when the island opens, and in place of an empty day. From Open-Meteo: only your city's name, and then coordinates rounded to about 1 km, are sent.")
+                }
+                WeatherCityField(prefs: prefs, lookUp: status?.lookUpCity)
+                    .disabled(!prefs.weatherEnabled)
             }
 
             Section("Calendar") {
@@ -277,6 +295,18 @@ struct LiveActivitiesSettings: View {
                     Text("When you plug in and when the battery runs low.")
                 }
                 .disabled(!prefs.batteryEnabled)
+                Toggle(isOn: $prefs.focusEnabled) {
+                    Text("Focus")
+                    Text("Shows which Focus is on, with its symbol and colour. Needs Full Disk Access to read the Focus settings file. Nothing leaves your Mac.")
+                }
+                if prefs.focusEnabled, focusNeedsAccess {
+                    PermissionWarning(text: "Allow Zenith in Full Disk Access, then come back here.",
+                                      buttonTitle: "Open Full Disk Access…") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                }
                 Toggle(isOn: $prefs.keepAwakeDisplay) {
                     Text("Keep Awake: keep the display on too")
                     Text("Keep Awake starts from the menu bar or the island's right-click menu. With this off, the Mac stays awake but the screen can dim.")
@@ -309,6 +339,12 @@ struct LiveActivitiesSettings: View {
                 }
             }
         }
+        .onChange(of: prefs.focusEnabled) {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(300))
+                refresh()
+            }
+        }
         .onChange(of: prefs.liveWaveform) {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(600))
@@ -328,6 +364,7 @@ struct LiveActivitiesSettings: View {
         waveformDenied = status?.waveformDenied() ?? false
         calendars = status?.calendars() ?? []
         calendarDenied = status?.calendarDenied() ?? false
+        focusNeedsAccess = status?.focusNeedsAccess() ?? false
     }
 }
 
@@ -514,6 +551,9 @@ struct AppearanceSettings: View {
                 Toggle("Show other live activities as side bubbles", isOn: $prefs.showSideBubbles)
             }
             Section {
+                AccentPicker(prefs: prefs)
+            }
+            Section {
                 Picker(selection: $prefs.motionSpeed) {
                     ForEach(MotionSpeed.allCases, id: \.self) { Text($0.title).tag($0) }
                 } label: {
@@ -608,10 +648,10 @@ struct IslandPreview: View {
                 if let wave = ctx.resolveSymbol(id: 0) { ctx.draw(wave, at: leftEar) }
                 if let time = ctx.resolveSymbol(id: 1) { ctx.draw(time, at: rightEar) }
             } symbols: {
-                RoundedRectangle(cornerRadius: 3.5, style: .continuous).fill(Color.accentColor).frame(width: 14, height: 14).tag(0)
+                RoundedRectangle(cornerRadius: 3.5, style: .continuous).fill(IslandTokens.Color.accent).frame(width: 14, height: 14).tag(0)
                 HStack(spacing: 1.5) {
                     ForEach([0.5, 0.9, 0.65, 0.35], id: \.self) { h in
-                        Capsule().fill(Color.accentColor).frame(width: 2, height: 11 * h)
+                        Capsule().fill(IslandTokens.Color.accent).frame(width: 2, height: 11 * h)
                     }
                 }
                 .frame(height: 11)
@@ -688,5 +728,149 @@ extension View {
     func settingsPageHeight() -> some View {
         let available = (NSScreen.main?.visibleFrame.height ?? 900) - 140
         return self.frame(height: min(780, available))
+    }
+}
+
+/// City for the weather: typed, looked up on Return, and shown as the place it resolved to.
+struct WeatherCityField: View {
+    @Bindable var prefs: ZenithPreferences
+    let lookUp: (@MainActor (String) async -> String?)?
+    @State private var text = ""
+    @State private var searching = false
+    @State private var notFound = false
+
+    var body: some View {
+        LabeledContent("City") {
+            HStack(spacing: 8) {
+                if searching { ProgressView().controlSize(.small) }
+                TextField("City", text: $text, prompt: Text("e.g. Kolkata"))
+                    .labelsHidden()
+                    .multilineTextAlignment(.trailing)
+                    .frame(maxWidth: 200)
+                    .onSubmit(search)
+            }
+        }
+        .onAppear { text = prefs.weatherPlace.components(separatedBy: ",").first ?? "" }
+        if notFound {
+            Text("Couldn't find \u{201C}\(text)\u{201D}. Try the city's English name, or check you're online.")
+                .font(.callout)
+                .foregroundStyle(.red)
+        } else if !prefs.weatherPlace.isEmpty {
+            Label(prefs.weatherPlace, systemImage: "checkmark.circle.fill")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .symbolRenderingMode(.multicolor)
+        } else if prefs.weatherEnabled, prefs.weatherPlace.isEmpty {
+            Text("Type your city and press Return.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func search() {
+        guard let lookUp, !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        searching = true
+        notFound = false
+        Task { @MainActor in
+            let name = await lookUp(text)
+            searching = false
+            if name == nil { notFound = true }
+        }
+    }
+}
+
+/// Accent colour: follow macOS, one of the system hues, or any colour from the colour panel.
+/// Whatever is picked is lifted to 4.5:1 on black (`ActivityTint.readableOnBlack`), so the swatch
+/// shows the colour as the island will actually draw it.
+struct AccentPicker: View {
+    @Bindable var prefs: ZenithPreferences
+
+    static let presets: [(name: String, hex: String)] = [
+        ("Blue", "#0A84FF"), ("Purple", "#BF5AF2"), ("Pink", "#FF375F"), ("Red", "#FF453A"),
+        ("Orange", "#FF9F0A"), ("Yellow", "#FFD60A"), ("Green", "#30D158"), ("Mint", "#66D4CF"), ("Graphite", "#98989D"),
+    ]
+
+    /// Any colour: a swatch like the others that opens the macOS colour panel.
+    private var customSwatch: some View {
+        let custom = isPreset || prefs.accentHex.isEmpty ? nil : ActivityTint(hex: prefs.accentHex)?.readableOnBlack
+        return Button { ColorPanelBridge.shared.open(current: ActivityTint(hex: prefs.accentHex)) { prefs.accentHex = $0.hex } } label: {
+            Group {
+                if let custom {
+                    Circle().fill(Color(.sRGB, red: custom.red, green: custom.green, blue: custom.blue))
+                } else {
+                    Circle().fill(Color.primary.opacity(0.12))
+                        .overlay(Image(systemName: "plus").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary))
+                }
+            }
+            .frame(width: 16, height: 16)
+            .padding(3)
+            .overlay { if custom != nil { Circle().strokeBorder(Color.primary, lineWidth: 2) } }
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help("Any colour…")
+        .accessibilityLabel("Custom colour")
+        .accessibilityAddTraits(custom != nil ? .isSelected : [])
+    }
+
+    private var isPreset: Bool { Self.presets.contains { $0.hex == prefs.accentHex } }
+
+    var body: some View {
+        LabeledContent {
+            HStack(spacing: 6) {
+                swatch(nil, name: "Follow macOS")
+                ForEach(Self.presets, id: \.hex) { p in swatch(p.hex, name: p.name) }
+                customSwatch
+            }
+        } label: {
+            Text("Accent colour")
+            Text(prefs.accentHex.isEmpty ? "Follows macOS."
+                 : (ActivityTint(hex: prefs.accentHex).map { $0.contrastOnBlack < 4.5 } ?? false) ? "Lightened a little so it reads on black."
+                 : "Bars, glyphs and HUDs without their own colour.")
+        }
+    }
+
+    private func swatch(_ hex: String?, name: String) -> some View {
+        let selected = (hex ?? "") == prefs.accentHex
+        return Button { prefs.accentHex = hex ?? "" } label: {
+            Group {
+                if let hex, let t = ActivityTint(hex: hex)?.readableOnBlack {
+                    Circle().fill(Color(.sRGB, red: t.red, green: t.green, blue: t.blue))
+                } else {
+                    Circle().fill(AngularGradient(colors: [.red, .orange, .yellow, .green, .blue, .purple, .red], center: .center))
+                }
+            }
+            .frame(width: 16, height: 16)
+            .overlay { Circle().strokeBorder(.black.opacity(0.25), lineWidth: 0.5) }
+            .padding(3)
+            .overlay { if selected { Circle().strokeBorder(Color.primary, lineWidth: 2) } }
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(name)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Opens the shared colour panel and reports picks (SwiftUI's ColorPicker draws a large well).
+@MainActor
+final class ColorPanelBridge: NSObject {
+    static let shared = ColorPanelBridge()
+    private var onPick: ((ActivityTint) -> Void)?
+
+    func open(current: ActivityTint?, onPick: @escaping (ActivityTint) -> Void) {
+        self.onPick = onPick
+        let panel = NSColorPanel.shared
+        panel.showsAlpha = false
+        if let c = current { panel.color = NSColor(srgbRed: c.red, green: c.green, blue: c.blue, alpha: 1) }
+        panel.setTarget(self)
+        panel.setAction(#selector(changed(_:)))
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func changed(_ sender: NSColorPanel) {
+        guard let c = sender.color.usingColorSpace(.sRGB) else { return }
+        onPick?(ActivityTint(red: c.redComponent, green: c.greenComponent, blue: c.blueComponent))
     }
 }

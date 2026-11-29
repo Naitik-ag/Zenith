@@ -40,6 +40,8 @@
 	<string>Zenith shows the files you dropped in its tray, so you can drag them out again. It only looks at files you put there.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>Zenith shows the files you dropped in its tray, so you can drag them out again. It only looks at files you put there.</string>
+	<key>NSFocusStatusUsageDescription</key>
+	<string>Zenith shows a moon in the island while a Focus is on, like your iPhone's Dynamic Island.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>MIT License. Copyright © 2026 Debayan G and Zenith contributors.</string>
 	<key>NSNetworkVolumesUsageDescription</key>

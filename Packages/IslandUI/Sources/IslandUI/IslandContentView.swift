@@ -20,6 +20,8 @@ public final class IslandContentModel {
     public var inlineLevel: Activity?
     /// The idle panel's calendar side: off, access denied, or the month's events.
     public var calendar: CalendarPanelState = .off
+    /// Today's weather (opt-in): the camera band's left ear, and the idle panel on a clear day.
+    public var weather: WeatherSnapshot?
     /// Home (media, calendar) or the file tray.
     public var page: PanelPage = .home
     /// A file drag near the notch (drop zone shown) or over the panel (drop will land).
@@ -72,6 +74,7 @@ public enum MediaAction: Sendable, Equatable {
 public struct IslandContentView: View {
     let model: IslandContentModel
     let metrics: IslandContentMetrics
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(model: IslandContentModel, metrics: IslandContentMetrics) {
         self.model = model
@@ -100,9 +103,12 @@ public struct IslandContentView: View {
                     LevelEarsView(level: level, style: ZenithPreferences.shared.hudStyle(for: level.kind), tint: activity.tint, cameraWidth: metrics.notchWidth)
                         .frame(width: metrics.peekSize.width, height: metrics.notchHeight)
                 } else {
-                    PeekView(activity: activity)
-                        .frame(width: metrics.peekSize.width, height: metrics.peekSize.height - metrics.notchHeight)
-                        .padding(.top, metrics.notchHeight)
+                    // Alerts sit in the ears too, at notch height, like the volume HUD.
+                    AlertEarsView(activity: activity, cameraWidth: metrics.notchWidth)
+                        .frame(width: metrics.peekSize.width, height: metrics.notchHeight)
+                        // One alert after another blurs across, like Alcove's content through a morph.
+                        .id(activity.id + (AlertMetrics.value(for: activity) ?? ""))
+                        .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(.blurReplace).combined(with: .opacity))
                 }
             case .expanded:
                 ExpandedPanelView(model: model, metrics: metrics)
@@ -179,6 +185,10 @@ struct ExpandedPanelView: View {
                         .frame(width: max(0, (metrics.expandedSize.width - metrics.notchWidth) / 2 - PanelMetrics.inset - IslandTokens.Space.s))
                         .padding(.leading, PanelMetrics.inset)
                         .transition(.opacity)
+                } else if let w = model.weather, !w.isOld {
+                    WeatherBadge(weather: w)
+                        .padding(.leading, PanelMetrics.inset)
+                        .transition(.opacity)
                 }
                 Spacer()
                 if model.showsPageTabs {
@@ -212,7 +222,7 @@ struct ExpandedPanelView: View {
                             .frame(width: PanelMetrics.othersWidth)
                     }
                 } else {
-                    CalendarHome(state: model.calendar, onOpenURL: model.onOpenURL)
+                    CalendarHome(state: model.calendar, weather: model.weather, onOpenURL: model.onOpenURL)
                 }
             }
             .padding(.horizontal, PanelMetrics.inset)
@@ -257,9 +267,10 @@ struct PrimaryCard: View {
             }
             Spacer(minLength: IslandTokens.Space.s)
             // The live value is the hero: timers, percentages, durations.
+            // The hero is for live values (countdowns, percentages, ∞); a word like "On" stays small.
             if let trailing = activity.trailingText {
                 Text(trailing)
-                    .font(IslandTokens.Font.hero)
+                    .font(trailing.contains(where: \.isNumber) || trailing == "∞" ? IslandTokens.Font.hero : IslandTokens.Font.peekTitle)
                     // Same colour as the compact ear, so the value reads as one thing open or closed.
                     .foregroundStyle(activity.tint.map(Color.init) ?? IslandTokens.Color.primary)
                     .contentTransition(.numericText())
@@ -410,5 +421,25 @@ struct CardActionButton: View {
         }
         .buttonStyle(PressScaleStyle())
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
+    }
+}
+
+/// The camera band's left ear: condition glyph and temperature (Alcove's weather).
+struct WeatherBadge: View {
+    let weather: WeatherSnapshot
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: weather.symbol)
+                .symbolRenderingMode(.multicolor)
+                .font(IslandTokens.Glyph.small)
+            Text(weather.temperatureText)
+                .font(IslandTokens.Font.compact)
+                .contentTransition(.numericText())
+        }
+        .foregroundStyle(IslandTokens.Color.primary)
+        .help("\(weather.condition) · \(weather.rangeText) · \(weather.place)")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(weather.condition), \(weather.temperatureText), in \(weather.place)")
     }
 }

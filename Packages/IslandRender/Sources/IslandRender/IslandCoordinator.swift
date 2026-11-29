@@ -113,6 +113,13 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
         for i in islands.values { i.content.model.calendar = state }
     }
 
+    /// Today's weather for the open panel, on every island (nil hides it).
+    public private(set) var weather: WeatherSnapshot?
+    public func setWeather(_ w: WeatherSnapshot?) {
+        weather = w
+        for i in islands.values { i.content.model.weather = w }
+    }
+
     /// HUDs are visible unless Zenith is paused, hidden for a while, or hidden by a full-screen app.
     public var canShowHUD: Bool {
         guard !preferences.isPaused, hiddenUntil == nil, !islands.isEmpty else { return false }
@@ -338,6 +345,7 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
                 island.setAllowsCapture(allowsCapture)
                 island.activitiesChanged(arbiterResult, showBubbles: preferences.showSideBubbles)
                 island.content.model.calendar = calendar
+                island.content.model.weather = weather
                 island.setAcceptsFiles(preferences.fileTrayEnabled)
                 if preferences.isPaused { island.setPaused(true) }
                 islands[id] = island
@@ -430,6 +438,7 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
             _ = preferences.isPaused
             _ = preferences.pinnedSpace
             _ = preferences.fileTrayEnabled
+            _ = preferences.accentHex
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 self?.preferencesChanged()

@@ -70,6 +70,39 @@ public struct ActivityTint: Sendable, Equatable, Hashable, Codable {
     public static let orange = ActivityTint(red: 1.00, green: 0.62, blue: 0.04)  // systemOrange (dark)
     public static let red = ActivityTint(red: 1.00, green: 0.27, blue: 0.23)     // systemRed (dark)
     public static let yellow = ActivityTint(red: 1.00, green: 0.84, blue: 0.04)  // systemYellow (dark)
+
+    /// "#RRGGBB" (how a custom accent is stored).
+    public var hex: String {
+        func c(_ v: Double) -> Int { Int((min(1, max(0, v)) * 255).rounded()) }
+        return String(format: "#%02X%02X%02X", c(red), c(green), c(blue))
+    }
+
+    public init?(hex: String) {
+        let s = hex.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "#", with: "")
+        guard s.count == 6, let v = UInt32(s, radix: 16) else { return nil }
+        self.init(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+    }
+
+    /// WCAG relative luminance.
+    public var luminance: Double {
+        func lin(_ c: Double) -> Double { c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        return 0.2126 * lin(red) + 0.7152 * lin(green) + 0.0722 * lin(blue)
+    }
+
+    /// Contrast against pure black (the island).
+    public var contrastOnBlack: Double { (luminance + 0.05) / 0.05 }
+
+    /// The same hue mixed toward white just enough to reach 4.5:1 on black, so any colour the user
+    /// picks still reads as text and glyphs in the island. Light enough colours are left alone.
+    public var readableOnBlack: ActivityTint {
+        var t = 0.0
+        var out = self
+        while out.contrastOnBlack < 4.5, t < 1 {
+            t += 0.02
+            out = ActivityTint(red: red + (1 - red) * t, green: green + (1 - green) * t, blue: blue + (1 - blue) * t)
+        }
+        return out
+    }
 }
 
 /// Artwork compared by identity, not by pixels, so re-arbitrating never hashes megabytes.

@@ -85,6 +85,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.coordinator.setHoverLiftForTesting(true)
             }
         }
+        // `-ZenithPreviewPeek airpods|focus|charging|lowpower|keepawake|link|longname`: one alert, for screenshots.
+        if let kind = defaults.string(forKey: "ZenithPreviewPeek") {
+            let pink = ActivityTint(red: 1.0, green: 0.42, blue: 0.55)
+            let a: Activity = switch kind {
+            case "focus": Activity(id: "p", priority: .hud, title: "Work", subtitle: "Focus", symbol: "headphones", trailingText: "On", tint: pink)
+            case "charging": Activity(id: "p", priority: .hud, title: "Charging", subtitle: "82%", symbol: "battery.100percent.bolt", progress: 0.82, tint: .green)
+            case "lowpower": Activity(id: "p", priority: .hud, title: "Low Power Mode", symbol: "leaf.fill", trailingText: "On", tint: .yellow)
+            case "keepawake": Activity(id: "p", priority: .hud, title: "Keep Awake", symbol: "cup.and.saucer.fill", trailingText: "Ended", tint: .orange)
+            case "link": Activity(id: "p", priority: .hud, title: "Song link", subtitle: "Copied", symbol: "link")
+            case "longname": Activity(id: "p", priority: .hud, title: "Debayan's AirPods Pro Max", subtitle: "Disconnected", symbol: "airpodsmax")
+            default: Activity(id: "p", priority: .hud, title: "AirPods Pro", subtitle: "82%", symbol: "airpodspro", progress: 0.82, tint: .green)
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2))
+                self.coordinator.peek(a, duration: .seconds(10))
+            }
+        }
+        if defaults.bool(forKey: "ZenithFocusProbe") { FocusProbe.shared.start() }
         if let m = defaults.string(forKey: "ZenithKeepAwake"), let minutes = Int(m) {
             pulse.startKeepAwake(minutes: minutes)
         }
@@ -250,7 +268,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 requestAccessibility: { pulse.requestAccessibility() },
                 waveformDenied: { pulse.waveformDenied },
                 calendars: { pulse.calendarChoices() },
-                calendarDenied: { pulse.calendarDenied }
+                calendarDenied: { pulse.calendarDenied },
+                focusNeedsAccess: { pulse.retryPermissions(); return pulse.focusNeedsAccess },
+                lookUpCity: { await pulse.setWeatherCity($0) }
             )
             let controller = NSHostingController(rootView: SettingsView(prefs: coordinator.preferences, version: version, pulse: status))
             controller.sizingOptions = [.preferredContentSize]

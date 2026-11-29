@@ -157,8 +157,8 @@ public final class BatteryProvider {
         case .criticalResolved:
             sink.end(Self.criticalID)
         case .lowPowerMode(let on):
-            sink.peek(Activity(id: "battery.lowpower", priority: .hud, title: on ? "Low Power Mode On" : "Low Power Mode Off",
-                               symbol: "leaf.fill", tint: on ? .yellow : nil), duration: .milliseconds(1800))
+            sink.peek(Activity(id: "battery.lowpower", priority: .hud, title: "Low Power",
+                               symbol: "leaf.fill", trailingText: on ? "On" : "Off", tint: on ? .yellow : nil), duration: .milliseconds(1800))
         }
     }
 

@@ -47,7 +47,8 @@ public final class BluetoothDeviceProvider: NSObject {
     }
 
     private func announce(_ device: IOBluetoothDevice, connected: Bool) {
-        let name = device.name ?? "Headphones"
+        // "Debayan's AirPods Pro Max" → "AirPods Pro Max": the ears stay narrow and off the menu bar.
+        let name = (device.name ?? "Headphones").replacing(/^.+?['’]s\s+/, with: "")
         let battery = Self.battery(of: device)
         let detail = connected ? (battery.text ?? "Connected") : "Disconnected"
         sink?.peek(Activity(id: "bluetooth.\(device.addressString ?? name)", priority: .hud, title: name, subtitle: detail,

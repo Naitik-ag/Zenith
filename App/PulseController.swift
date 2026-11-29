@@ -28,6 +28,27 @@ final class PulseController {
         return k
     }()
     private let chime = HourlyChime()
+    private lazy var focus = FocusProvider(sink: coordinator)
+    private lazy var weather: WeatherProvider = {
+        let w = WeatherProvider()
+        w.onUpdate = { [coordinator] s in coordinator.setWeather(s) }
+        return w
+    }()
+    private var weatherPlace: WeatherRules.Place? {
+        prefs.weatherPlace.isEmpty ? nil
+            : WeatherRules.Place(name: prefs.weatherPlace, latitude: prefs.weatherLatitude, longitude: prefs.weatherLongitude)
+    }
+
+    /// Settings: look up a typed city and keep it. Returns the place's name, or nil if not found.
+    func setWeatherCity(_ city: String) async -> String? {
+        guard let place = await WeatherProvider.lookUp(city) else { return nil }
+        prefs.weatherLatitude = place.latitude
+        prefs.weatherLongitude = place.longitude
+        prefs.weatherPlace = place.name // observed: restarts the provider with the new place
+        return place.name
+    }
+    /// Settings shows a Full Disk Access warning while this is true.
+    var focusNeedsAccess: Bool { focus.state == .needsAccess }
     private lazy var calendar: CalendarProvider = {
         let c = CalendarProvider(sink: coordinator)
         c.onState = { [weak self] state in self?.coordinator.setCalendar(state) }
@@ -122,14 +143,14 @@ final class PulseController {
                 Task { @MainActor in
                     // Confirm in the island either way: the copy is otherwise invisible.
                     guard let url = await PlayerScripting.spotifyLink() else {
-                        coordinator.peek(Activity(id: "media.link", priority: .hud, title: "Allow Zenith to control Spotify",
-                                                  subtitle: "Privacy & Security › Automation", symbol: "exclamationmark.triangle.fill",
+                        coordinator.peek(Activity(id: "media.link", priority: .hud, title: "Spotify",
+                                                  subtitle: "Allow in Automation", symbol: "exclamationmark.triangle.fill",
                                                   tint: .orange), duration: .milliseconds(2600))
                         return
                     }
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(url.absoluteString, forType: .string)
-                    coordinator.peek(Activity(id: "media.link", priority: .hud, title: "Link copied", subtitle: activity.title,
+                    coordinator.peek(Activity(id: "media.link", priority: .hud, title: "Song link", subtitle: "Copied",
                                               symbol: "link", tint: activity.tint), duration: .milliseconds(1600))
                 }
             }
@@ -158,7 +179,11 @@ final class PulseController {
     }
 
     /// The panel opened: refresh state that's read on demand (Spotify's shuffle/repeat).
-    func panelOpened() { nowPlaying.refreshScriptedModes() }
+    func panelOpened() {
+        nowPlaying.refreshScriptedModes()
+        if prefs.weatherEnabled { weather.refreshIfStale() }
+    }
+    private var lastWeatherPlace: WeatherRules.Place?
 
     /// The media panel's output button: a menu of speakers, headphones and AirPlay devices.
     private func showOutputMenu() {
@@ -198,6 +223,9 @@ final class PulseController {
             _ = prefs.privacyIndicatorEnabled
             _ = prefs.bluetoothDevicesEnabled
             _ = prefs.hourlyChime
+            _ = prefs.focusEnabled
+            _ = prefs.weatherEnabled
+            _ = prefs.weatherPlace
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 self?.apply(launch: false)
@@ -224,6 +252,15 @@ final class PulseController {
         toggle("privacy", prefs.privacyIndicatorEnabled, on: privacy.start, off: privacy.stop)
         toggle("bluetooth", prefs.bluetoothDevicesEnabled, on: bluetooth.start, off: bluetooth.stop)
         toggle("chime", prefs.hourlyChime, on: chime.start, off: chime.stop)
+        toggle("focus", prefs.focusEnabled, on: focus.start, off: focus.stop)
+        // Restarted when the place changes, so a new city fetches at once.
+        let place = weatherPlace
+        if prefs.weatherEnabled, place != nil {
+            if lastWeatherPlace != place { weather.stop(); weather.start(place: place) }
+        } else if lastWeatherPlace != nil || prefs.weatherEnabled == false {
+            weather.stop()
+        }
+        lastWeatherPlace = prefs.weatherEnabled ? place : nil
         calendar.leadMinutes = prefs.calendarLeadMinutes
         calendar.playsSoundOnStart = prefs.calendarSound
         calendar.excludedCalendars = prefs.hiddenCalendars
@@ -248,6 +285,9 @@ final class PulseController {
     }
 
     var calendarDenied: Bool { CalendarProvider.isDenied }
+
+    /// Settings came forward: Full Disk Access may have just been granted.
+    func retryPermissions() { focus.retry() }
 
     /// An activity card's button was pressed.
     func performAction(for activityID: String) {

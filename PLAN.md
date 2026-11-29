@@ -124,7 +124,7 @@ Henrik Ruscon, notarized) and its public changelog. ✅ = Zenith has it, ◐ = p
 |---|---|---|
 | Surface | Notch-matched island, pill for notchless displays, all/main/selected/built-in display, Duo mode | ✅ notch, pill, display modes · ○ Duo (two islands on one screen) → M6 |
 | Surface | Notch width/height/offset tuning, force simulated notch, contrast outline | ○ → M3 (Settings › Display) |
-| Surface | Appearance styles: glass, frosted, progressive blur, stylized; accent/colored/monochrome/white | ○ → M3 (black stays default; one material + accent styles) |
+| Surface | Appearance styles: glass, frosted, progressive blur, stylized; accent/colored/monochrome/white | ✅ custom accent (any colour, lifted to 4.5:1) · ○ materials (black stays default) |
 | Motion | "Natural movement", speed Smooth/Fast/Instant, HUD overshoot | ✅ springs + 1:1 gestures, HUD overshoot, speed setting ([ADR 0010](docs/decisions/0010-behaviour-settings.md)) |
 | Behaviour | Expand on hover, hover duration, tap to expand, peek duration, quick peek, idle activity + idle duration | ✅ hover/click, hover delay, alert (peek) duration · ○ idle activity |
 | Behaviour | Hide in full screen, hide in Mission Control, hide while gaming, hide from screen capture, haptics, launch at login, hide menu bar icon | ✅ full screen, capture, haptics, launch at login, hide icon · ○ Mission Control, gaming |
@@ -138,9 +138,9 @@ Henrik Ruscon, notarized) and its public changelog. ✅ = Zenith has it, ◐ = p
 | HUDs | Style options: show/hide percentage, label, symbol, device name, decibels; link settings between HUDs; BetterDisplay volume | ✅ colour (white/accent/coloured), glow, gradient, label (name/device/none), value (none/%/dB), overshoot bounce, linked or per-HUD, live preview in Settings · ○ BetterDisplay |
 | Battery | Charging, low battery threshold + warning, low power mode, sounds | ✅ events, threshold setting (10/20/30%), sounds |
 | Devices | AirPods/headphones connect with battery, 3D device animations | ✅ peek + battery (opt-in) · ○ device art |
-| Focus | Focus mode activity (DND, Sleep, Work, Personal, Driving, Fitness, Gaming, Mindfulness, Reading) | ○ → M4 (needs a reliable no-FDA method, §3.2) |
+| Focus | Focus mode activity (DND, Sleep, Work, Personal, Driving, Fitness, Gaming, Mindfulness, Reading) | ✅ opt-in, reads the Focus database (Full Disk Access; no public API works, [ADR 0012](docs/decisions/0012-focus-weather-accent-alert-ears.md)) |
 | Calendar | Calendar live activity, month view, event indicators, calendar colours, all-day, sound, time-to-leave (location: walking/driving/transit) | ✅ countdown activity, start peek with Join, month view with event dots and day hover, calendar colours, all-day, sound, calendar choice ([ADR 0008](docs/decisions/0008-calendar.md)) · ○ time-to-leave (needs location) |
-| Weather | Conditions, precipitation, show on empty day (location) | ○ → M4 (opt-in network) |
+| Weather | Conditions, precipitation, show on empty day (location) | ✅ opt-in Open-Meteo, city typed in Settings (no Location prompt), camera band + empty day |
 | Notifications | Allowed notifications, duration, sound, reduce interruptions | ○ research (§3.7: no public API) |
 | Shelf | File tray | ✅ drag toward the notch, drop zone, tiles with drag-out, open/reveal/copy/AirDrop/remove, kept as bookmarks ([ADR 0009](docs/decisions/0009-file-tray.md)) |
 | Utilities | Keep awake, hourly chime, lock/unlock/sleep sounds | ✅ keep awake (timed or until off, Turn Off on the card), hourly chime ([ADR 0011](docs/decisions/0011-keep-awake-chime.md)) · ○ lock/unlock/sleep sounds |

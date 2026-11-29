@@ -81,6 +81,7 @@ targets:
         NSDownloadsFolderUsageDescription: "Zenith shows the files you dropped in its tray, so you can drag them out again. It only looks at files you put there."
         NSRemovableVolumesUsageDescription: "Zenith shows the files you dropped in its tray, so you can drag them out again. It only looks at files you put there."
         NSNetworkVolumesUsageDescription: "Zenith shows the files you dropped in its tray, so you can drag them out again. It only looks at files you put there."
+        NSFocusStatusUsageDescription: "Zenith shows a moon in the island while a Focus is on, like your iPhone's Dynamic Island."
         NSAppleEventsUsageDescription: "Zenith controls Music or Spotify from the island when its Now Playing helper isn't available."
     settings:
       base:

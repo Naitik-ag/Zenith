@@ -10,6 +10,7 @@ import SwiftUI
 struct CalendarHome: View {
     static let red = Color(ActivityTint.red)
     let state: CalendarPanelState
+    var weather: WeatherSnapshot? = nil
     let onOpenURL: (URL) -> Void
     @State private var hoveredDay: Int?
     @State private var selectedDay: Int?
@@ -44,6 +45,10 @@ struct CalendarHome: View {
                         .contentTransition(.numericText())
                         .padding(.top, -4)
                     Spacer(minLength: IslandTokens.Space.xs)
+                    // A clear day shows the weather instead (Alcove's "show weather on empty days").
+                    if isToday, let w = weather, !w.isOld, events.isEmpty, state != .denied {
+                        WeatherDayLines(weather: w, dayIsClear: { if case .events = state { return true } else { return false } }())
+                    } else {
                     switch state {
                     case .off:
                         EmptyView()
@@ -71,6 +76,7 @@ struct CalendarHome: View {
                             EventRows(events: Array(events.prefix(shown)), more: events.count - shown, day: shownDate, now: now,
                                       onOpenURL: onOpenURL)
                         }
+                    }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -383,5 +389,38 @@ struct MonthGrid: View {
         var cells: [Int?] = Array(repeating: nil, count: lead) + days.map { Optional($0) }
         while cells.count < 42 { cells.append(nil) } // always six rows
         return stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<$0 + 7]) }
+    }
+}
+
+/// The idle panel's left column on a clear day: today's conditions in place of "No events".
+struct WeatherDayLines: View {
+    let weather: WeatherSnapshot
+    /// Calendar is on and today has nothing left, so say so under the weather.
+    let dayIsClear: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 5) {
+                Image(systemName: weather.symbol)
+                    .symbolRenderingMode(.multicolor)
+                    .font(IslandTokens.Glyph.small)
+                    .accessibilityHidden(true)
+                Text("\(weather.temperatureText) \(weather.condition)")
+                    .font(IslandTokens.Font.body.weight(.semibold))
+                    .contentTransition(.numericText())
+                    .lineLimit(1)
+            }
+            Text([weather.rangeText, weather.precipitationChance.flatMap { $0 >= 30 ? "\($0)% rain" : nil }]
+                    .compactMap { $0 }.joined(separator: " · "))
+                .font(IslandTokens.Font.caption.monospacedDigit())
+                .foregroundStyle(IslandTokens.Color.secondary)
+                .lineLimit(1)
+            if dayIsClear {
+                Text("No events")
+                    .font(IslandTokens.Font.caption)
+                    .foregroundStyle(IslandTokens.Color.tertiaryText)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }

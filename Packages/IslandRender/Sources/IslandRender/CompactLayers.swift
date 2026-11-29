@@ -58,7 +58,7 @@ enum SymbolImage {
     private static var cache: [String: CGImage] = [:]
 
     /// The default accent (§5.3); activities override it with their own tint (album art, battery…).
-    static var accent: NSColor { .controlAccentColor }
+    static var accent: NSColor { ZenithPreferences.shared.accentTint.map(color) ?? .controlAccentColor }
 
     static func color(_ t: ActivityTint) -> NSColor { NSColor(srgbRed: t.red, green: t.green, blue: t.blue, alpha: 1) }
 
