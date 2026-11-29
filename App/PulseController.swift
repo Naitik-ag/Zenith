@@ -42,6 +42,12 @@ final class PulseController {
         return s
     }()
     var apiRunning: Bool { api.isRunning }
+
+    /// Settings › Integrations › Send a Test.
+    func sendTestActivity() {
+        let msg = ##"{"op":"upsert","id":"test","title":"Hello from the API","subtitle":"Ends in 8 seconds","symbol":"sparkles","trailing":"Test","tint":"#D97757","ttl":8}"##
+        api.handle(Data(msg.utf8))
+    }
     private lazy var idle = IdleActivityProvider(sink: coordinator)
     private lazy var focus = FocusProvider(sink: coordinator)
     private lazy var weather: WeatherProvider = {

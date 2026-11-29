@@ -31,9 +31,9 @@ public enum IslandMaterial: String, CaseIterable, Sendable, Codable {
     public var tint: (top: Double, bottom: Double) {
         switch self {
         case .black: (1, 1)
-        case .frosted: (0.62, 0.62)
-        case .glass: (0.38, 0.38)
-        case .blur: (0.92, 0.3)
+        case .frosted: (0.66, 0.66)
+        case .glass: (0.3, 0.3)
+        case .blur: (0.95, 0.22)
         }
     }
 

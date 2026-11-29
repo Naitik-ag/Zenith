@@ -382,10 +382,12 @@ public final class IslandSurfaceView: NSView {
 
     // MARK: - Compact content and bubbles
 
-    public func setCompactContent(_ activity: Activity?, visible: Bool) {
+    /// `delay`: hold the ears back (collapsing from the open panel, they appear once the shape
+    /// is back at the notch, not while it's still shrinking past them).
+    public func setCompactContent(_ activity: Activity?, visible: Bool, delay: CFTimeInterval = 0) {
         compact.set(activity: activity, scale: backingScale)
         layoutCompact()
-        compact.setVisible(visible && activity != nil)
+        compact.setVisible(visible && activity != nil, delay: delay)
     }
 
     /// Horizontal 1:1 offset while a swipe is tracking (rubber-banded by the caller).
@@ -413,7 +415,7 @@ public final class IslandSurfaceView: NSView {
         compact.layout(width: w, height: h, earWidth: layout.notch.kind == .notch ? IslandLayout.compactEarWidth : nil)
     }
 
-    public func setBubbles(_ activities: [Activity], visible: Bool) {
+    public func setBubbles(_ activities: [Activity], visible: Bool, delay: CFTimeInterval = 0) {
         let wanted = visible ? Array(activities.prefix(2)) : []
         let ids = Set(wanted.map(\.id))
         for (id, b) in bubbles where !ids.contains(id) {
@@ -426,7 +428,7 @@ public final class IslandSurfaceView: NSView {
                 root.addSublayer(n)
                 bubbles[a.id] = n
                 n.position = layout.bubbleCenter(index: i, centerX: centerX)
-                n.enter()
+                n.enter(delay: delay)
                 return n
             }()
             b.set(activity: a, scale: backingScale)

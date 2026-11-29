@@ -124,20 +124,20 @@ Henrik Ruscon, notarized) and its public changelog. ✅ = Zenith has it, ◐ = p
 |---|---|---|
 | Surface | Notch-matched island, pill for notchless displays, all/main/selected/built-in display, Duo mode | ✅ notch, pill, display modes · ○ Duo (two islands on one screen) → M6 |
 | Surface | Notch width/height/offset tuning, force simulated notch, contrast outline | ○ → M3 (Settings › Display) |
-| Surface | Appearance styles: glass, frosted, progressive blur, stylized; accent/colored/monochrome/white | ✅ custom accent (any colour, lifted to 4.5:1) · ○ materials (black stays default) |
+| Surface | Appearance styles: glass, frosted, progressive blur, stylized; accent/colored/monochrome/white | ✅ custom accent (any colour, lifted to 4.5:1), materials: Black, Frosted, Glass, Blur (progressive) ([ADR 0013](docs/decisions/0013-activity-api-materials-utilities.md)) |
 | Motion | "Natural movement", speed Smooth/Fast/Instant, HUD overshoot | ✅ springs + 1:1 gestures, HUD overshoot, speed setting ([ADR 0010](docs/decisions/0010-behaviour-settings.md)) |
-| Behaviour | Expand on hover, hover duration, tap to expand, peek duration, quick peek, idle activity + idle duration | ✅ hover/click, hover delay, alert (peek) duration · ○ idle activity |
-| Behaviour | Hide in full screen, hide in Mission Control, hide while gaming, hide from screen capture, haptics, launch at login, hide menu bar icon | ✅ full screen, capture, haptics, launch at login, hide icon · ○ Mission Control, gaming |
+| Behaviour | Expand on hover, hover duration, tap to expand, peek duration, quick peek, idle activity + idle duration | ✅ hover/click, hover delay, alert (peek) duration, idle activity (battery, clock, date) |
+| Behaviour | Hide in full screen, hide in Mission Control, hide while gaming, hide from screen capture, haptics, launch at login, hide menu bar icon | ✅ full screen, Mission Control (Dock AX notifications), games (App Store category), capture, haptics, launch at login, hide icon |
 | Gestures | Swipe to cycle / dismiss activity, swipe to toggle open, swipe horizontally to skip media | ✅ all |
 | Now Playing | Artwork, controls, scrubber, podcasts and live indicators, explicit badge | ✅ incl. podcast ±15/30 and explicit badge |
 | Now Playing | Live waveform from real audio (audio capture permission), compact waveform toggle | ✅ opt-in Core Audio tap, 0.67% CPU ([ADR 0006](docs/decisions/0006-now-playing-extras.md)) |
 | Now Playing | Like/favourite, shuffle, repeat, playback speed, copy link, open in app, artwork flip on track change | ✅ favourite, shuffle, repeat, speed, Spotify link, open app (per player support) · ○ artwork flip |
-| Now Playing | Output volume slider, output device / AirPlay picker, Spotify depth, browser tab focus | ✅ output picker · ○ volume slider, browser tab focus |
+| Now Playing | Output volume slider, output device / AirPlay picker, Spotify depth, browser tab focus | ✅ output picker, volume slider · ○ browser tab focus |
 | Now Playing | Hide while the source app is frontmost, hide title extras ("– Remastered") | ✅ both (Settings) |
 | HUDs | Volume, brightness, keyboard backlight replacing the system HUD | ✅ (needs Accessibility) |
 | HUDs | Style options: show/hide percentage, label, symbol, device name, decibels; link settings between HUDs; BetterDisplay volume | ✅ colour (white/accent/coloured), glow, gradient, label (name/device/none), value (none/%/dB), overshoot bounce, linked or per-HUD, live preview in Settings · ○ BetterDisplay |
 | Battery | Charging, low battery threshold + warning, low power mode, sounds | ✅ events, threshold setting (10/20/30%), sounds |
-| Devices | AirPods/headphones connect with battery, 3D device animations | ✅ peek + battery (opt-in) · ○ device art |
+| Devices | AirPods/headphones connect with battery, 3D device animations | ✅ peek + battery (opt-in), device art per kind (AirPods, Beats, earbuds, wired IEMs, speakers), wired USB-C/jack detection · ○ true 3D renders |
 | Focus | Focus mode activity (DND, Sleep, Work, Personal, Driving, Fitness, Gaming, Mindfulness, Reading) | ✅ opt-in, reads the Focus database (Full Disk Access; no public API works, [ADR 0012](docs/decisions/0012-focus-weather-accent-alert-ears.md)) |
 | Calendar | Calendar live activity, month view, event indicators, calendar colours, all-day, sound, time-to-leave (location: walking/driving/transit) | ✅ countdown activity, start peek with Join, month view with event dots and day hover, calendar colours, all-day, sound, calendar choice ([ADR 0008](docs/decisions/0008-calendar.md)) · ○ time-to-leave (needs location) |
 | Weather | Conditions, precipitation, show on empty day (location) | ✅ opt-in Open-Meteo, city typed in Settings (no Location prompt), camera band + empty day |

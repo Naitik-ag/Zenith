@@ -138,6 +138,8 @@ public enum AlertMetrics {
 /// the right ear, so the device keeps its own look.
 struct DeviceGlyph: View {
     let symbol: String
+    /// Hop in on connect only; a disconnect just appears.
+    var connected = true
     @State private var arrived = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -148,7 +150,11 @@ struct DeviceGlyph: View {
             .foregroundStyle(LinearGradient(colors: [.white, Color(white: 0.66)], startPoint: .top, endPoint: .bottom))
             .shadow(color: .white.opacity(0.18), radius: 3)
             .symbolEffect(.bounce.up, options: .nonRepeating, value: arrived)
-            .onAppear { if !reduceMotion { arrived = true } }
+            .task {
+                guard connected, !reduceMotion else { return }
+                try? await Task.sleep(for: .milliseconds(220)) // once the ears have opened
+                arrived = true
+            }
             .accessibilityHidden(true)
     }
 }
@@ -167,7 +173,7 @@ struct AlertEarsView: View {
                     if activity.media != nil {
                         ArtworkView(artwork: activity.artwork, symbol: activity.symbol, size: 18, radius: 5, tint: activity.tint)
                     } else if activity.id.hasPrefix(DeviceArt.idPrefix) {
-                        DeviceGlyph(symbol: activity.symbol)
+                        DeviceGlyph(symbol: activity.symbol, connected: activity.tint != nil)
                     } else {
                         Image(systemName: activity.symbol)
                             .font(IslandTokens.Glyph.hud)
@@ -728,8 +734,9 @@ struct Transport: View {
 }
 
 
-/// The player's volume: a slim bar between a quiet and a loud speaker, like the scrubber above it.
-/// Dragging sets the default output's level live; the bar thickens under the pointer.
+/// The player's volume: a slim bar between a quiet and a loud speaker. Its track lines up with
+/// the scrubber's above it (the speakers sit in the time labels' columns). Dragging sets the
+/// default output's level live; the bar thickens under the pointer.
 struct VolumeSlider: View {
     let volume: OutputVolume
     let onChange: (Double) -> Void
@@ -739,15 +746,9 @@ struct VolumeSlider: View {
     var body: some View {
         let value = drag ?? (volume.muted ? 0 : volume.value)
         HStack(spacing: IslandTokens.Space.s) {
-            Button { onChange(max(0, value - 0.0625)) } label: {
-                Image(systemName: value <= 0.001 ? "speaker.slash.fill" : "speaker.fill")
-                    .font(.system(size: 10, weight: .semibold))
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 18, height: IslandTokens.hitTarget - 4)
-                    .contentShape(Rectangle())
+            column(alignment: .leading) {
+                step(value <= 0.001 ? "speaker.slash.fill" : "speaker.fill", to: max(0, value - 0.0625))
             }
-            .buttonStyle(.plain)
-            .accessibilityHidden(true)
             GeometryReader { geo in
                 LevelBar(value: value, tint: IslandTokens.scrubFill)
                     .opacity(volume.settable ? 1 : 0.5)
@@ -764,24 +765,45 @@ struct VolumeSlider: View {
                         .onEnded { _ in drag = nil })
                     .onHover { hovering = $0 && volume.settable }
             }
-            Button { onChange(min(1, value + 0.0625)) } label: {
-                Image(systemName: "speaker.wave.3.fill")
-                    .font(.system(size: 10, weight: .semibold))
-                    .frame(width: 22, height: IslandTokens.hitTarget - 4)
-                    .contentShape(Rectangle())
+            column(alignment: .trailing) {
+                step("speaker.wave.3.fill", to: min(1, value + 0.0625))
             }
-            .buttonStyle(.plain)
-            .accessibilityHidden(true)
         }
+        .font(IslandTokens.Font.caption.monospacedDigit())
         .foregroundStyle(IslandTokens.Color.secondary)
         .disabled(!volume.settable)
-        .help(volume.settable ? "" : "This output's volume can't be changed here")
-        .animation(.easeOut(duration: 0.12), value: hovering)
+        .modifier(HelpIf(text: volume.settable ? nil : "This output's volume can't be changed here"))
+        .animation(.easeOut(duration: 0.12), value: hovering || drag != nil)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Volume")
         .accessibilityValue(volume.muted ? "Muted" : "\(LevelHUDView.percent(value)) percent")
         .accessibilityAdjustableAction { dir in
             onChange(min(1, max(0, value + (dir == .increment ? 0.0625 : -0.0625))))
         }
+    }
+
+    /// The same width as the scrubber's time labels, so both tracks share their edges.
+    private func column<C: View>(alignment: Alignment, @ViewBuilder _ content: () -> C) -> some View {
+        Text("00:00").hidden().overlay(alignment: alignment, content: content)
+    }
+
+    private func step(_ symbol: String, to target: Double) -> some View {
+        Button { onChange(target) } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .semibold))
+                .contentTransition(.symbolEffect(.replace))
+                .frame(height: IslandTokens.hitTarget - 4)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHidden(true)
+    }
+}
+
+/// `.help` only when there's something to say (an empty tooltip still registers).
+struct HelpIf: ViewModifier {
+    let text: String?
+    func body(content: Content) -> some View {
+        if let text { content.help(text) } else { content }
     }
 }

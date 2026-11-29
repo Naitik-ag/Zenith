@@ -268,7 +268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if settingsWindow == nil {
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0"
             let pulse = self.pulse
-            let status = PulseStatus(
+            var status = PulseStatus(
                 hudActive: { !pulse.hudNeedsAccessibility },
                 requestAccessibility: { pulse.requestAccessibility() },
                 waveformDenied: { pulse.waveformDenied },
@@ -277,11 +277,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 focusNeedsAccess: { pulse.retryPermissions(); return pulse.focusNeedsAccess },
                 lookUpCity: { await pulse.setWeatherCity($0) }
             )
+            status.apiRunning = { pulse.apiRunning }
+            status.claudeHooksInstalled = { ClaudeHooks.isInstalled }
+            status.installClaudeHooks = {
+                do { try ClaudeHooks.install(); return nil } catch { return error.localizedDescription }
+            }
+            status.removeClaudeHooks = {
+                do { try ClaudeHooks.uninstall(); return nil } catch { return error.localizedDescription }
+            }
+            status.cliPath = { FileManager.default.fileExists(atPath: ClaudeHooks.cliURL.path) ? ClaudeHooks.cliURL.path : "" }
+            status.sendTestActivity = { pulse.sendTestActivity() }
             let controller = NSHostingController(rootView: SettingsView(prefs: coordinator.preferences, version: version, pulse: status))
             controller.sizingOptions = [.preferredContentSize]
             let window = NSWindow(contentViewController: controller)
             window.title = "Zenith Settings"
-            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            window.toolbarStyle = .unified
+            // Frosted all the way through (SettingsView draws the material).
+            window.isOpaque = false
+            window.backgroundColor = .clear
             window.isReleasedWhenClosed = false
             window.center()
             settingsWindow = window

@@ -317,8 +317,12 @@ public final class ScreenIsland {
         surface.morph(to: t.to, token: spring, velocity: velocity, reduceMotion: reduce)
         updateMaterial(open: t.to == .expanded, animated: true)
         let compactShown = t.to == .compact && !layout.notch.hidesAtRest
-        surface.setCompactContent(result.primary, visible: compactShown)
-        surface.setBubbles(result.bubbles, visible: compactShown && (delegate?.preferences.showSideBubbles ?? true))
+        // Closing the panel or an alert: the shape goes back into the notch first, then the ears
+        // come out (otherwise they show beside a panel that's still shrinking).
+        let earsDelay: CFTimeInterval = (t.from == .expanded || t.from == .peek) && compactShown && !reduce
+            ? min(0.34, spring.settlingDuration() * 0.5) : 0
+        surface.setCompactContent(result.primary, visible: compactShown, delay: earsDelay)
+        surface.setBubbles(result.bubbles, visible: compactShown && (delegate?.preferences.showSideBubbles ?? true), delay: earsDelay)
         surface.setCompactOffset(0, animated: false)
 
         let target = surface.spec(for: t.to)

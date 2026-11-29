@@ -1,0 +1,88 @@
+#!/bin/zsh
+# Build Zenith.dmg for release: Release build → Developer ID signature (hardened runtime, secure
+# timestamp) → notarize + staple the app → DMG with an Applications shortcut → sign, notarize and
+# staple the DMG → Gatekeeper check.
+#
+#   Tools/release/make_dmg.sh                      # signs + notarizes if it can, else an unsigned test DMG
+#   Tools/release/make_dmg.sh --skip-notarize      # signed but not notarized (local testing)
+#
+# One-time setup (needs a paid Apple Developer account):
+#   1. Xcode › Settings › Accounts › Manage Certificates › + › Developer ID Application
+#   2. Store notary credentials in your keychain (you type the app-specific password yourself):
+#        xcrun notarytool store-credentials zenith-notary --apple-id <you> --team-id <TEAM>
+#   Override the names with ZENITH_SIGN_IDENTITY / ZENITH_NOTARY_PROFILE.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+PROFILE=${ZENITH_NOTARY_PROFILE:-zenith-notary}
+SKIP_NOTARIZE=0
+[[ "${1:-}" == "--skip-notarize" ]] && SKIP_NOTARIZE=1
+
+VERSION=$(awk -F'"' '/CFBundleShortVersionString/ {print $2; exit}' project.yml)
+OUT=build/release
+DD=build/release/dd
+APP=$DD/Build/Products/Release/Zenith.app
+DMG=$OUT/Zenith-$VERSION.dmg
+rm -rf "$OUT"; mkdir -p "$OUT"
+
+IDENTITY=${ZENITH_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/ {print $2; exit}')}
+if [[ -z "$IDENTITY" ]]; then
+  echo "⚠︎  No Developer ID Application certificate: building an ad-hoc signed test DMG."
+  echo "   It will NOT pass Gatekeeper on other Macs (they'd need right-click › Open)."
+  SIGN_ARGS=(CODE_SIGN_IDENTITY=- ZENITH_APP_SIGN_FLAGS= OTHER_CODE_SIGN_FLAGS=)
+  SKIP_NOTARIZE=1
+else
+  echo "▸ Signing as: $IDENTITY"
+  SIGN_ARGS=(CODE_SIGN_IDENTITY="$IDENTITY" ZENITH_APP_SIGN_FLAGS= "OTHER_CODE_SIGN_FLAGS=--timestamp --options runtime")
+fi
+
+if (( ! SKIP_NOTARIZE )) && ! xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1; then
+  echo "✗ No notary credentials in the keychain profile '$PROFILE'. See the setup steps at the top of this script,"
+  echo "  or pass --skip-notarize for a signed-only build."
+  exit 1
+fi
+
+echo "▸ Building Release $VERSION"
+xcodegen generate --quiet
+xcodebuild -project Zenith.xcodeproj -scheme Zenith -configuration Release -derivedDataPath "$DD" \
+  "${SIGN_ARGS[@]}" build -quiet 2>&1 | grep -E "error:|warning: .*signing" || true
+[[ -d "$APP" ]] || { echo "✗ Build failed"; exit 1; }
+
+echo "▸ Verifying the signature"
+codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 | tail -2
+
+notarize() { # path
+  echo "▸ Notarizing $(basename "$1") (usually 1–5 minutes)"
+  xcrun notarytool submit "$1" --keychain-profile "$PROFILE" --wait --timeout 30m | tee "$OUT/notary.log"
+  grep -q "status: Accepted" "$OUT/notary.log" || {
+    id=$(awk '/  id:/ {print $2; exit}' "$OUT/notary.log")
+    echo "✗ Notarization failed. Apple's log:"; xcrun notarytool log "$id" --keychain-profile "$PROFILE"; exit 1; }
+}
+
+if (( ! SKIP_NOTARIZE )); then
+  ditto -c -k --keepParent "$APP" "$OUT/Zenith.zip"
+  notarize "$OUT/Zenith.zip"
+  xcrun stapler staple "$APP"
+  rm "$OUT/Zenith.zip"
+fi
+
+echo "▸ Making the disk image"
+STAGE=$(mktemp -d)
+ditto "$APP" "$STAGE/Zenith.app"
+ln -s /Applications "$STAGE/Applications"
+hdiutil create -quiet -volname "Zenith $VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDZO -imagekey zlib-level=9 -ov "$DMG"
+rm -rf "$STAGE"
+
+if [[ -n "$IDENTITY" ]]; then
+  codesign --sign "$IDENTITY" --timestamp "$DMG"
+  if (( ! SKIP_NOTARIZE )); then
+    notarize "$DMG"
+    xcrun stapler staple "$DMG"
+    echo "▸ Gatekeeper check"
+    spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
+    spctl --assess --type execute --verbose=2 "$APP"
+  fi
+fi
+
+shasum -a 256 "$DMG" | tee "$DMG.sha256"
+echo "✓ $DMG"

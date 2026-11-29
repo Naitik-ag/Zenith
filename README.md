@@ -30,8 +30,9 @@ with AppKit and Core Animation. There's no Electron, no web view, and no telemet
   - Every motion can be interrupted halfway.
 - **Trackpad gestures:** pull down to open, swipe up to close, and swipe sideways to switch between activities.
 - **Several activities at once.** A priority arbiter picks what owns the island; up to two more show as side bubbles.
+- **Four styles:** solid Black (the default, indistinguishable from the notch), Frosted, Glass and a progressive Blur.
 - **Stays out of the way:**
-  - It hides in full-screen apps and never appears in screenshots or screen shares.
+  - It hides in full-screen apps, during Mission Control and while a game is in front, and never appears in screenshots or screen shares.
   - It works on Macs without a notch (as a floating pill) and on external displays.
 
 **Live activities**
@@ -44,7 +45,17 @@ with AppKit and Core Animation. There's no Electron, no web view, and no telemet
 - **Battery:** plugged in, unplugged, fully charged, low battery, and Low Power Mode.
 - **Calendar** (opt-in): a countdown before each event, a Join button for video calls, and today's events beside a month view when nothing is playing.
 - **Camera and microphone in use.**
-- **AirPods and headphones** connecting, with battery levels (opt-in).
+- **AirPods, earbuds and wired earphones** connecting, each with its own picture, and battery levels where the device reports them.
+- **Timers and Pomodoro** from the menu bar or the island's right-click menu, and **download progress** from Safari, Chrome and other browsers.
+- **When nothing is live**, the closed island can show the battery, the time or the date.
+
+**Your own live activities**
+- A local **Activity API** (a Unix socket only your account can reach) and a `zenith` command:
+  ```sh
+  zenith show build "Building" --trailing 42% --progress 0.42 --symbol hammer
+  zenith end build
+  ```
+- **Claude Code:** one click in Settings › Integrations installs hooks that show each session in the island: working (with time elapsed and what it's doing), **Needs you** when it asks for permission, and **Done** when it finishes.
 
 **File tray**
 - Drag files toward the notch and the island opens a drop zone. Drop them to keep them for later.
@@ -139,9 +150,11 @@ lines and takes commands back, and it exits when Zenith does. See [ADR 0002](doc
 | M1 · Surface | State machine, hover/click/keyboard/trackpad, multi-display, Settings | ✅ |
 | M2 · Pulse | Now Playing, system HUDs, battery, devices, camera/mic | ✅ |
 | M3 · Shelf | File tray with drag-to-notch, quick actions, clipboard history | |
-| M4 · Today | Calendar, timers, Keep Awake, downloads | |
-| M5 · Open | Activity API: CLI, URL scheme, socket, MCP server, Claude Code / Codex hooks | |
+| M4 · Today | Calendar, timers, Keep Awake, downloads | ✅ |
+| M5 · Open | Activity API: CLI, socket, Claude Code hooks · URL scheme, MCP server, Codex next | ◐ |
 | M6 · 1.0 | Lock Screen widgets, onboarding, notarized DMG, Homebrew | |
+
+Release DMGs are built by [`Tools/release/make_dmg.sh`](Tools/release/make_dmg.sh): Developer ID signing, notarization and stapling for both the app and the disk image.
 
 The full plan, including a feature-by-feature comparison with Alcove, is in [`PLAN.md`](PLAN.md).
 

@@ -17,7 +17,7 @@ enum ContentMotion {
 
     /// Fades a layer in (and scales 0.96 → 1) or out. Model values are set; the animation is visual.
     @MainActor
-    static func set(_ layer: CALayer, visible: Bool, scale: Bool = true) {
+    static func set(_ layer: CALayer, visible: Bool, scale: Bool = true, delay: CFTimeInterval = 0) {
         let target: Float = visible ? 1 : 0
         guard layer.opacity != target || layer.animation(forKey: "content.opacity") != nil else { return }
         let from = layer.presentation()?.opacity ?? layer.opacity
@@ -28,7 +28,7 @@ enum ContentMotion {
         a.fromValue = from
         a.toValue = target
         if visible {
-            a.beginTime = CACurrentMediaTime() + enterDelay
+            a.beginTime = CACurrentMediaTime() + enterDelay + delay
             a.fillMode = .backwards
             a.duration = enterDuration
             a.timingFunction = easeOutStrong
@@ -204,10 +204,10 @@ final class CompactContentLayer: CALayer {
 
     /// Hidden ears stop the bars, so nothing animates (or makes the window server redraw) at rest.
     @MainActor
-    func setVisible(_ visible: Bool) {
+    func setVisible(_ visible: Bool, delay: CFTimeInterval = 0) {
         wantsVisible = visible
         if let c = bars.sublayers?.first?.backgroundColor { bars.set(color: c, playing: barsPlaying && visible) }
-        ContentMotion.set(self, visible: visible)
+        ContentMotion.set(self, visible: visible, delay: delay)
     }
     private var wantsVisible = false
     private var shownArtworkID: String?
@@ -255,13 +255,15 @@ final class BubbleLayer: CAShapeLayer {
 
     /// Springs in from 0.6 (nothing scales from 0, §8); with Reduce Motion, a 150 ms fade.
     @MainActor
-    func enter() {
+    func enter(delay: CFTimeInterval = 0) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
+        let begin = CACurrentMediaTime() + delay
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let o = CABasicAnimation(keyPath: "opacity")
             o.fromValue = 0; o.toValue = 1; o.duration = 0.15
+            o.beginTime = begin; o.fillMode = .backwards
             add(o, forKey: "enter.opacity")
             return
         }
@@ -270,9 +272,11 @@ final class BubbleLayer: CAShapeLayer {
         a.mass = t.mass; a.stiffness = t.stiffness; a.damping = t.damping
         a.fromValue = 0.6; a.toValue = 1
         a.duration = a.settlingDuration
+        a.beginTime = begin; a.fillMode = .backwards
         add(a, forKey: "enter.scale")
         let o = CABasicAnimation(keyPath: "opacity")
         o.fromValue = 0; o.toValue = 1
+        o.beginTime = begin; o.fillMode = .backwards
         o.duration = ContentMotion.enterDuration
         o.timingFunction = ContentMotion.easeOutStrong
         add(o, forKey: "enter.opacity")
