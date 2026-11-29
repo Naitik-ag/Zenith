@@ -70,7 +70,9 @@ final class DragWatcher {
         monitors.removeAll()
         tracking?.cancel()
         tracking = nil
-        if session == .file { onEnd() }
+        // Stopping mid-drag must still take the drop windows down, or they keep eating clicks.
+        if stripsShown { stripsShown = false; onPressEnded() }
+        onEnd()
         session = nil
     }
 
@@ -139,12 +141,13 @@ final class DragWatcher {
                 self?.onPressEnded()
             }
         }
-        if session == .file {
-            // Let a drop on the island land (performDragOperation) before the session ends.
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(150))
-                self?.onEnd()
-            }
+        // Always end, whatever this press turned out to be: an island can be in a drop session
+        // without the watcher calling it a file drag (a tray tile dragged out and back over the
+        // island, a drop AppKit routed straight to the island). Ending is a no-op when nothing's open.
+        // Let a drop on the island land (performDragOperation) first.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            self?.onEnd()
         }
         session = nil
         baseline = NSPasteboard(name: .drag).changeCount

@@ -281,7 +281,7 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
     /// Screenshot aid: open the tray as if a file drag were near (`.approaching`/`.targeted`) or just show it.
     public func showTrayForTesting(_ drop: TrayDrop) {
         guard let island = targetIsland() else { return }
-        island.dragApproached()
+        island.dragApproached(catchDrops: false)
         island.content.model.drop = drop
     }
 

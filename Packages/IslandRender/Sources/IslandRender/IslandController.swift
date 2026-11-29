@@ -55,7 +55,7 @@ public final class ScreenIsland {
     }()
     private let catcherShape: CAShapeLayer = {
         let l = CAShapeLayer()
-        l.fillColor = CGColor(gray: 1, alpha: 0.01)
+        l.fillColor = ScreenIsland.hitFill
         l.actions = ["path": NSNull(), "bounds": NSNull(), "position": NSNull()]
         return l
     }()
@@ -67,7 +67,7 @@ public final class ScreenIsland {
         let p = StagePanel(frame: dropStripFrame, contains: { _ in true })
         p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         p.level = NSWindow.Level(rawValue: IslandPanel.islandLevel.rawValue + 1)
-        p.stageView.layer?.backgroundColor = CGColor(gray: 1, alpha: 0.01) // hit-testable, invisible
+        p.stageView.layer?.backgroundColor = ScreenIsland.hitFill
         p.stageView.acceptsFiles = true
         p.stageView.dropHandler = DropHandler(
             entered: { [weak self] in self?.stripEntered() },
@@ -75,6 +75,36 @@ public final class ScreenIsland {
             perform: { [weak self] urls in self?.performDrop(urls) ?? false })
         return p
     }()
+
+    /// The window server only routes clicks and drops to pixels with some alpha. Black, not white:
+    /// faint white shows as a lighter patch over a dark wallpaper, faint black never does.
+    static let hitFill = CGColor(gray: 0, alpha: 0.01)
+
+    /// Takes the drop windows down once the mouse button is up, however the drag ended. They take
+    /// every click over their area while shown, so they must never outlive a drag. Polls only while
+    /// one of them is up.
+    private var dropWindowGuard: Task<Void, Never>?
+
+    private func armDropWindowGuard() {
+        guard dropWindowGuard == nil else { return }
+        dropWindowGuard = Task { @MainActor [weak self] in
+            var upSince: Date?
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(200))
+                guard let self, !Task.isCancelled else { return }
+                guard self.catcher.isVisible || self.strip.isVisible else { break }
+                if CGEventSource.buttonState(.combinedSessionState, button: .left) { upSince = nil; continue }
+                // A drop lands on button-up; give it time before pulling the target away.
+                let since = upSince ?? Date()
+                upSince = since
+                guard Date().timeIntervalSince(since) >= 0.3 else { continue }
+                self.hideDropStrip()
+                self.dragEnded()
+                break
+            }
+            self?.dropWindowGuard = nil
+        }
+    }
 
     private var dropStripFrame: CGRect {
         let top = layout.notch.screenFrame.maxY
@@ -87,6 +117,7 @@ public final class ScreenIsland {
         if strip.frame != dropStripFrame { strip.setFrame(dropStripFrame, display: false) }
         strip.ignoresMouseEvents = false
         if !strip.isVisible { strip.orderFrontRegardless() }
+        armDropWindowGuard()
         // The panel's catcher, if showing, stays above the strip.
         if catcher.isVisible { catcher.orderFrontRegardless() }
     }
@@ -108,6 +139,7 @@ public final class ScreenIsland {
         catcherShape.path = IslandPathBuilder.path(for: surface.spec(for: .expanded), centerX: layout.stageSize.width / 2)
         catcher.ignoresMouseEvents = false
         if !catcher.isVisible { catcher.orderFrontRegardless() }
+        armDropWindowGuard()
     }
 
     private func hideCatcher() {
@@ -204,6 +236,8 @@ public final class ScreenIsland {
         ears.orderOut(nil)
         sensor.orderOut(nil)
         stage.orderOut(nil)
+        dropWindowGuard?.cancel()
+        dropWindowGuard = nil
         hideCatcher()
         hideDropStrip()
     }
@@ -632,7 +666,8 @@ public final class ScreenIsland {
 
     /// Called as a file drag moves near the notch (and when one first enters the island itself).
     /// Opens the panel on the tray with the drop zone showing.
-    public func dragApproached() {
+    /// `catchDrops: false` (screenshot aid only) opens the tray without the drop catcher.
+    public func dragApproached(catchDrops: Bool = true) {
         guard !suppressed else { return }
         if !dropSession {
             dropSession = true
@@ -646,7 +681,7 @@ public final class ScreenIsland {
         }
         if machine.state != .expanded { apply(machine.handle(.press)) }
         updateMouseCapture(at: Pointer.location)
-        showCatcher()
+        if catchDrops { showCatcher() }
     }
 
     /// The drag finished (dropped anywhere, or cancelled). Normal hover rules take over again.
