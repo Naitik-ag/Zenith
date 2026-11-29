@@ -16,6 +16,8 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
     /// Transport buttons and the scrubber in the media panel.
     public var onMediaAction: ((MediaAction) -> Void)?
     public var onStateChange: ((IslandState) -> Void)?
+    /// An activity card's action button (e.g. Keep Awake's Turn Off), by activity id.
+    public var onActivityAction: ((String) -> Void)?
 
     private var islands: [UInt32: ScreenIsland] = [:]
     private var activities: [String: Activity] = [:]
@@ -221,6 +223,7 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
     }
 
     public func island(_ island: ScreenIsland, media action: MediaAction) { onMediaAction?(action) }
+    public func island(_ island: ScreenIsland, action activityID: String) { onActivityAction?(activityID) }
 
     public func islandMenu(_ island: ScreenIsland) -> NSMenu { menuProvider?() ?? NSMenu() }
 

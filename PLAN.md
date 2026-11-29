@@ -143,7 +143,7 @@ Henrik Ruscon, notarized) and its public changelog. ✅ = Zenith has it, ◐ = p
 | Weather | Conditions, precipitation, show on empty day (location) | ○ → M4 (opt-in network) |
 | Notifications | Allowed notifications, duration, sound, reduce interruptions | ○ research (§3.7: no public API) |
 | Shelf | File tray | ✅ drag toward the notch, drop zone, tiles with drag-out, open/reveal/copy/AirDrop/remove, kept as bookmarks ([ADR 0009](docs/decisions/0009-file-tray.md)) |
-| Utilities | Keep awake, hourly chime, lock/unlock/sleep sounds | ○ keep awake → M4 · chime and sounds → M4 |
+| Utilities | Keep awake, hourly chime, lock/unlock/sleep sounds | ✅ keep awake (timed or until off, Turn Off on the card), hourly chime ([ADR 0011](docs/decisions/0011-keep-awake-chime.md)) · ○ lock/unlock/sleep sounds |
 | Lock Screen | Widgets: now playing, focus, weather, battery, connectivity, calendar; show on screen saver | ○ → M6 (experimental) |
 | App | Onboarding, updates, iCloud settings sync | ○ → M6 (no licence: Zenith is free) |
 

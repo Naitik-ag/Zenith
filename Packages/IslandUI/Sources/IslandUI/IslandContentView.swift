@@ -31,6 +31,8 @@ public final class IslandContentModel {
     @ObservationIgnored public var onFocus: (String) -> Void = { _ in }
     @ObservationIgnored public var onMedia: (MediaAction) -> Void = { _ in }
     @ObservationIgnored public var onOpenURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// The open card's action button (Activity.actionTitle), by activity id.
+    @ObservationIgnored public var onActivityAction: (String) -> Void = { _ in }
 
     public init(shelf: FileShelf = .shared) { self.shelf = shelf }
 
@@ -198,7 +200,7 @@ struct ExpandedPanelView: View {
                     } else if let event = primary.calendarEvent {
                         EventCard(activity: primary, event: event, onOpenURL: model.onOpenURL)
                     } else {
-                        PrimaryCard(activity: primary)
+                        PrimaryCard(activity: primary, onAction: model.onActivityAction)
                     }
                     let others = model.activities.bubbles + model.activities.waiting
                     if primary.media == nil, !others.isEmpty {
@@ -223,6 +225,7 @@ struct ExpandedPanelView: View {
 
 struct PrimaryCard: View {
     let activity: Activity
+    var onAction: (String) -> Void = { _ in }
 
     var body: some View {
         HStack(alignment: .center, spacing: IslandTokens.Space.m) {
@@ -257,13 +260,20 @@ struct PrimaryCard: View {
             if let trailing = activity.trailingText {
                 Text(trailing)
                     .font(IslandTokens.Font.hero)
+                    // Same colour as the compact ear, so the value reads as one thing open or closed.
+                    .foregroundStyle(activity.tint.map(Color.init) ?? IslandTokens.Color.primary)
                     .contentTransition(.numericText())
                     .lineLimit(1)
                     .layoutPriority(1)
+                    .accessibilityLabel(activity.title + ", " + (trailing == "∞" ? "until you turn it off" : trailing))
+            }
+            if let action = activity.actionTitle {
+                CardActionButton(title: action) { onAction(activity.id) }
+                    .accessibilityLabel("\(action), \(activity.title)")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -380,5 +390,25 @@ struct RowButtonStyle: ButtonStyle {
                 .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.12), value: configuration.isPressed)
                 .onHover { hovering = $0 }
         }
+    }
+}
+
+/// The open card's action ("Turn Off"): a quiet capsule that brightens on hover.
+struct CardActionButton: View {
+    let title: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(IslandTokens.Font.body.weight(.semibold))
+                .padding(.horizontal, IslandTokens.Space.m)
+                .frame(minHeight: IslandTokens.hitTarget)
+                .background(Color.white.opacity(hovering ? 0.24 : 0.16), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressScaleStyle())
+        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
     }
 }

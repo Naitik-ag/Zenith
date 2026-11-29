@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let defaults = UserDefaults.standard
         coordinator.menuProvider = { [weak self] in self?.makeMenu() ?? NSMenu() }
         coordinator.onOpenSettings = { [weak self] in self?.showSettings() }
+        coordinator.onActivityAction = { [weak self] id in self?.pulse.performAction(for: id) }
         coordinator.onStateChange = { [weak self] state in
             if state == .expanded { self?.pulse.panelOpened() }
         }
@@ -83,6 +84,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try? await Task.sleep(for: .seconds(3))
                 self.coordinator.setHoverLiftForTesting(true)
             }
+        }
+        if let m = defaults.string(forKey: "ZenithKeepAwake"), let minutes = Int(m) {
+            pulse.startKeepAwake(minutes: minutes)
         }
         // `-ZenithPreviewTray none|approaching|targeted` (with `-ZenithPreviewTrayFiles "a:b"` to fill it).
         if let mode = defaults.string(forKey: "ZenithPreviewTray") {
@@ -190,6 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.pulse.requestAccessibility()
             })
         }
+        menu.addItem(pulse.keepAwakeMenuItem())
         menu.addItem(.separator())
         let pause = ClosureMenuItem("Pause Live Activities") { prefs.isPaused.toggle() }
         pause.state = prefs.isPaused ? .on : .off

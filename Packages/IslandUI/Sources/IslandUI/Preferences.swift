@@ -74,6 +74,10 @@ public final class ZenithPreferences {
     /// Warn at this battery percentage (10% and 5% always warn).
     public var batteryLowThreshold: Int { didSet { save(batteryLowThreshold, "batteryLowThreshold") } }
     public var batterySounds: Bool { didSet { save(batterySounds, "batterySounds") } }
+    /// Keep Awake also keeps the display on (off = only the Mac stays awake).
+    public var keepAwakeDisplay: Bool { didSet { save(keepAwakeDisplay, "keepAwakeDisplay") } }
+    /// A soft sound on the hour.
+    public var hourlyChime: Bool { didSet { save(hourlyChime, "hourlyChime") } }
     public var privacyIndicatorEnabled: Bool { didSet { save(privacyIndicatorEnabled, "privacyIndicatorEnabled") } }
     /// Off until the user turns it on: it triggers the Bluetooth permission prompt (§9).
     public var bluetoothDevicesEnabled: Bool { didSet { save(bluetoothDevicesEnabled, "bluetoothDevicesEnabled") } }
@@ -112,6 +116,8 @@ public final class ZenithPreferences {
         batteryEnabled = Self.bool(defaults, "batteryEnabled", true)
         batteryLowThreshold = defaults.object(forKey: "batteryLowThreshold") as? Int ?? 20
         batterySounds = Self.bool(defaults, "batterySounds", false)
+        keepAwakeDisplay = Self.bool(defaults, "keepAwakeDisplay", true)
+        hourlyChime = Self.bool(defaults, "hourlyChime", false)
         privacyIndicatorEnabled = Self.bool(defaults, "privacyIndicatorEnabled", true)
         bluetoothDevicesEnabled = Self.bool(defaults, "bluetoothDevicesEnabled", false)
         fileTrayEnabled = Self.bool(defaults, "fileTrayEnabled", true)

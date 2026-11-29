@@ -16,6 +16,7 @@ public protocol ScreenIslandDelegate: AnyObject {
     func islandMenu(_ island: ScreenIsland) -> NSMenu
     func islandOpenSettings(_ island: ScreenIsland)
     func island(_ island: ScreenIsland, media action: MediaAction)
+    func island(_ island: ScreenIsland, action activityID: String)
 }
 
 /// One island on one display: the sensor and stage windows, the surface, input handling and the
@@ -87,6 +88,10 @@ public final class ScreenIsland {
             self.delegate?.island(self, media: action)
         }
         content.model.onPageChange = { [weak self] page in self?.setPage(page) }
+        content.model.onActivityAction = { [weak self] id in
+            guard let self else { return }
+            self.delegate?.island(self, action: id)
+        }
         wireInput()
         refreshPillPlacement()
         updateSensorFrame()

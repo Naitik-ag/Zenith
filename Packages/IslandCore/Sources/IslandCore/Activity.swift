@@ -33,6 +33,9 @@ public struct Activity: Identifiable, Sendable, Equatable {
     public var level: LevelState?
     /// Present for calendar activities (the panel shows time, place and a Join button).
     public var calendarEvent: CalendarEvent?
+    /// A button on the open card ("Turn Off", "Stop"). Pressing it calls the coordinator's
+    /// `onActivityAction` with this activity's id.
+    public var actionTitle: String?
 
     public init(id: String, priority: ActivityPriority, title: String, subtitle: String? = nil, symbol: String,
                 trailingText: String? = nil, trailingSymbol: String? = nil, progress: Double? = nil, updatedAt: Date = .now,

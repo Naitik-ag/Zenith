@@ -277,6 +277,14 @@ struct LiveActivitiesSettings: View {
                     Text("When you plug in and when the battery runs low.")
                 }
                 .disabled(!prefs.batteryEnabled)
+                Toggle(isOn: $prefs.keepAwakeDisplay) {
+                    Text("Keep Awake: keep the display on too")
+                    Text("Keep Awake starts from the menu bar or the island's right-click menu. With this off, the Mac stays awake but the screen can dim.")
+                }
+                Toggle(isOn: $prefs.hourlyChime) {
+                    Text("Hourly chime")
+                    Text("A soft sound on the hour, from 8:00 to 22:00.")
+                }
                 Toggle(isOn: $prefs.privacyIndicatorEnabled) {
                     Text("Camera and microphone in use")
                     Text("A green or orange glyph beside the camera while an app records.")

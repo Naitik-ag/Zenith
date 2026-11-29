@@ -22,6 +22,12 @@ final class PulseController {
     }()
     private lazy var privacy = PrivacyIndicatorProvider(sink: coordinator)
     private lazy var bluetooth = BluetoothDeviceProvider(sink: coordinator)
+    private lazy var keepAwake: KeepAwakeProvider = {
+        let k = KeepAwakeProvider(sink: coordinator)
+        k.keepsDisplayOn = { [prefs] in prefs.keepAwakeDisplay }
+        return k
+    }()
+    private let chime = HourlyChime()
     private lazy var calendar: CalendarProvider = {
         let c = CalendarProvider(sink: coordinator)
         c.onState = { [weak self] state in self?.coordinator.setCalendar(state) }
@@ -191,6 +197,7 @@ final class PulseController {
             _ = prefs.batteryEnabled
             _ = prefs.privacyIndicatorEnabled
             _ = prefs.bluetoothDevicesEnabled
+            _ = prefs.hourlyChime
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 self?.apply(launch: false)
@@ -216,6 +223,7 @@ final class PulseController {
         toggle("battery", prefs.batteryEnabled, on: battery.start, off: battery.stop)
         toggle("privacy", prefs.privacyIndicatorEnabled, on: privacy.start, off: privacy.stop)
         toggle("bluetooth", prefs.bluetoothDevicesEnabled, on: bluetooth.start, off: bluetooth.stop)
+        toggle("chime", prefs.hourlyChime, on: chime.start, off: chime.stop)
         calendar.leadMinutes = prefs.calendarLeadMinutes
         calendar.playsSoundOnStart = prefs.calendarSound
         calendar.excludedCalendars = prefs.hiddenCalendars
@@ -241,7 +249,41 @@ final class PulseController {
 
     var calendarDenied: Bool { CalendarProvider.isDenied }
 
+    /// An activity card's button was pressed.
+    func performAction(for activityID: String) {
+        if activityID == KeepAwakeProvider.activityID { keepAwake.stop() }
+    }
+
+    /// Debug/screenshot aid (`-ZenithKeepAwake <minutes>`, 0 = until turned off).
+    func startKeepAwake(minutes: Int) { keepAwake.start(for: minutes > 0 ? .seconds(minutes * 60) : nil) }
+
+    /// Keep Awake submenu (menu bar and the island's right-click menu).
+    func keepAwakeMenuItem() -> NSMenuItem {
+        let menu = NSMenu()
+        let k = keepAwake
+        if k.isOn {
+            let until = k.endsAt.map { "On until \($0.formatted(date: .omitted, time: .shortened))" } ?? "On until you turn it off"
+            menu.addItem(NSMenuItem.sectionHeader(title: until))
+        }
+        let off = ClosureMenuItem("Off") { k.stop() }
+        off.state = k.isOn ? .off : .on
+        menu.addItem(off)
+        let forever = ClosureMenuItem("Until You Turn It Off") { k.start(for: nil) }
+        forever.state = k.isOn && k.endsAt == nil ? .on : .off
+        menu.addItem(forever)
+        menu.addItem(.separator())
+        for (title, minutes) in [("For 15 Minutes", 15), ("For 1 Hour", 60), ("For 2 Hours", 120), ("For 5 Hours", 300)] {
+            menu.addItem(ClosureMenuItem(title) { k.start(for: .seconds(minutes * 60)) })
+        }
+        let item = NSMenuItem(title: "Keep Awake", action: nil, keyEquivalent: "")
+        item.state = k.isOn ? .on : .off
+        item.submenu = menu
+        return item
+    }
+
     func stopAll() {
+        keepAwake.stop()
+        chime.stop()
         calendar.stop()
         waveform.stop()
         hud.setEnabled(false, prompt: false)
