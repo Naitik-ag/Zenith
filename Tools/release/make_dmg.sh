@@ -6,7 +6,12 @@
 #   Tools/release/make_dmg.sh                      # signs + notarizes if it can, else an unsigned test DMG
 #   Tools/release/make_dmg.sh --skip-notarize      # signed but not notarized (local testing)
 #
-# One-time setup (needs a paid Apple Developer account):
+# Without a Developer ID (no paid account) it makes a "friends" build instead: signed with your
+# stable local identity from Config/Local.xcconfig when there is one (else ad-hoc), not notarized.
+# macOS then blocks the first open once (Privacy & Security › Open Anyway, see README), but a
+# stable identity keeps people's Accessibility grant across updates; ad-hoc loses it every time.
+#
+# Notarized setup (needs a paid Apple Developer account):
 #   1. Xcode › Settings › Accounts › Manage Certificates › + › Developer ID Application
 #   2. Store notary credentials in your keychain (you type the app-specific password yourself):
 #        xcrun notarytool store-credentials zenith-notary --apple-id <you> --team-id <TEAM>
@@ -26,9 +31,14 @@ DMG=$OUT/Zenith-$VERSION.dmg
 rm -rf "$OUT"; mkdir -p "$OUT"
 
 IDENTITY=${ZENITH_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/ {print $2; exit}')}
-if [[ -z "$IDENTITY" ]]; then
-  echo "⚠︎  No Developer ID Application certificate: building an ad-hoc signed test DMG."
-  echo "   It will NOT pass Gatekeeper on other Macs (they'd need right-click › Open)."
+LOCAL_ID=$(awk -F'= *' '/^CODE_SIGN_IDENTITY/ {print $2; exit}' Config/Local.xcconfig 2>/dev/null || true)
+if [[ -z "$IDENTITY" && -n "$LOCAL_ID" ]]; then
+  echo "▸ No Developer ID: friends build signed with \"$LOCAL_ID\" (stable, not notarized)."
+  SIGN_ARGS=()   # Config/Local.xcconfig supplies the identity and its designated requirement
+  SKIP_NOTARIZE=1
+elif [[ -z "$IDENTITY" ]]; then
+  echo "⚠︎  No Developer ID and no Config/Local.xcconfig: ad-hoc signed DMG."
+  echo "   People must allow it once in Privacy & Security, and again after every update for Accessibility."
   SIGN_ARGS=(CODE_SIGN_IDENTITY=- ZENITH_APP_SIGN_FLAGS= OTHER_CODE_SIGN_FLAGS=)
   SKIP_NOTARIZE=1
 else
@@ -50,6 +60,7 @@ xcodebuild -project Zenith.xcodeproj -scheme Zenith -configuration Release -deri
 
 echo "▸ Verifying the signature"
 codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 | tail -2
+codesign -d --entitlements - --xml "$APP" 2>/dev/null | grep -q get-task-allow && { echo "✗ get-task-allow is set (debug entitlement)"; exit 1; }
 
 notarize() { # path
   echo "▸ Notarizing $(basename "$1") (usually 1–5 minutes)"

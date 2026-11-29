@@ -21,10 +21,26 @@ with AppKit and Core Animation. There's no Electron, no web view, and no telemet
 
 1. Download `Zenith-<version>.dmg` from the [latest release](https://github.com/Redfox-OSS/Zenith/releases/latest).
 2. Open it and drag **Zenith** into **Applications**.
-3. Open Zenith from Applications. It lives in the menu bar (the capsule icon) and in the notch; there's no Dock icon.
+3. Open Zenith from Applications. The first time, macOS blocks it (see below). After that, Zenith lives in the notch and the menu bar (the capsule icon); there's no Dock icon.
 
 Zenith needs a MacBook with a notch for the full effect. On other Macs it draws a small island in the middle of the menu bar.
 Requires macOS 15 Sequoia or later. Each release lists the SHA-256 of its disk image.
+
+### Opening it the first time
+
+Zenith is free and open source, and it isn't notarized by Apple (that needs a paid developer account). So the first time you open it, macOS says it "could not verify Zenith is free of malware". To allow it once:
+
+1. Click **Done** on that message.
+2. Open **System Settings › Privacy & Security** and scroll down to **Security**.
+3. Next to "Zenith was blocked to protect your Mac", click **Open Anyway**, then confirm with your password or Touch ID.
+
+Or do the same from Terminal:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Zenith.app
+```
+
+Updates are signed with the same certificate, so after an update you only repeat this step. Permissions you've already given, such as Accessibility, stay.
 
 ## Features
 
@@ -132,8 +148,8 @@ Zenith asks only when you turn a feature on, and never asks for Screen Recording
 | Calendar events (opt-in) | Calendars |
 | File tray, after a relaunch, for files kept from Desktop, Documents or Downloads | Files and Folders (asked once per folder) |
 
-Builds are ad-hoc signed. macOS ties the Accessibility permission to the exact binary, so after rebuilding,
-untick and re-tick Zenith in that list.
+Builds from source are ad-hoc signed. macOS ties the Accessibility permission to the exact binary, so after rebuilding,
+untick and re-tick Zenith in that list. (Release downloads don't have this problem.)
 
 ## How it works
 
