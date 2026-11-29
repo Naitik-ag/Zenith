@@ -170,3 +170,11 @@ public enum CalendarRules {
         return candidates.filter { $0 > now }.min()
     }
 }
+
+extension CalendarRules {
+    /// The first day after `day` this month that has events ("Up next" under an empty day).
+    public static func nextBusyDay(after day: Int, in byDay: [Int: [CalendarEvent]]) -> (day: Int, events: [CalendarEvent])? {
+        guard let d = byDay.keys.filter({ $0 > day && !(byDay[$0]?.isEmpty ?? true) }).min() else { return nil }
+        return (d, byDay[d] ?? [])
+    }
+}

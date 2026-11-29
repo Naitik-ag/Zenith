@@ -163,17 +163,20 @@ public final class StageView: NSView, DropTarget {
     var dropHandler: DropHandler?
     var acceptsFiles = false { didSet { if acceptsFiles != oldValue { updateDragRegistration() } } }
     public override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        contains(convert(sender.draggingLocation, from: nil)) ? dropEntered(sender) : []
+        DragWatcher.trace("stage entered at \(convert(sender.draggingLocation, from: nil)) contains=\(contains(convert(sender.draggingLocation, from: nil))) accepts=\(acceptsFiles)")
+        return contains(convert(sender.draggingLocation, from: nil)) ? dropEntered(sender) : []
     }
     public override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
         // Only the island's shape takes the drop; the rest of the stage is empty air.
         let inside = acceptsFiles && contains(convert(sender.draggingLocation, from: nil))
+        DragWatcher.trace("stage updated inside=\(inside)")
         if !inside { dropHandler?.exited() } else { dropHandler?.entered() }
         return inside ? .copy : []
     }
     public override func draggingExited(_ sender: NSDraggingInfo?) { dropHandler?.exited() }
     public override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        contains(convert(sender.draggingLocation, from: nil)) && dropPerform(sender)
+        DragWatcher.trace("stage perform")
+        return contains(convert(sender.draggingLocation, from: nil)) && dropPerform(sender)
     }
 
     /// Point-in-shape test in this view's y-down coordinate space (top of screen = 0).

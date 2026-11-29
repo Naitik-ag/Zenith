@@ -399,7 +399,7 @@ struct PageTabs: View {
             }
             tab(.tray, label: count > 0 ? "Tray, \(count) items" : "Tray") {
                 HStack(spacing: 3) {
-                    Image(systemName: "tray.full.fill")
+                    Image(systemName: count > 0 ? "tray.full.fill" : "tray.fill")
                     if count > 0, page == .home {
                         Text("\(count)").font(IslandTokens.Font.grid)
                     }

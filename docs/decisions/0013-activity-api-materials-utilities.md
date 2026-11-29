@@ -80,3 +80,26 @@ Motion. Before, they faded in at once and showed beside a panel that was still s
 
 The Settings window was also made frosted like Alcove's. The page's name moved into the title bar, and each
 feature's main switch got its own icon tile.
+
+## File drags, measured on device (follow-up)
+
+The file tray never worked with a real Finder drag. A trace (`-ZenithDragTrace YES`, debug builds, written to
+`/tmp/zenith-drag.log`) found three separate causes:
+
+1. **Detection.** The watcher now uses the mouse-dragged event only to notice that a press-and-move began.
+   It then follows the held button (`CGEventSource.buttonState`) and the pointer about 12 times a second,
+   until the button comes up. The events alone weren't enough: with the old code, Zenith logged a stray
+   mouse-up about 0.3 s into a drag. That was seen with a simulated drag, so the exact mechanism isn't proven.
+2. **The drop.** With "Keep the island still during Space switches" on, the island's windows live in a private
+   SkyLight space, and the window server never routes drags there. The trace showed the panel open, not
+   ignoring the mouse, `isOnActiveSpace == false`, and AppKit never calling it. Now a **catcher** window,
+   shaped like the open panel with a 1% fill so it can be hit, sits in the normal space during a file drag
+   and forwards the drop to the tray.
+3. **Sources whose pasteboard change isn't visible** (the Dock's stacks), and full-screen Spaces. While a held
+   drag is within 220 pt of the top of a screen, a 640 × 80 pt **drop strip** goes up around each notch. AppKit
+   calls it only for drags carrying file URLs, whatever the source, so it confirms the drag. It also brings an
+   island hidden by a full-screen app out for the drag.
+
+Both windows exist only while the button is held. Clicks and an idle Mac never see them.
+
+The Home/Tray tabs now always show in the open island while the file tray is on.

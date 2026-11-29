@@ -4,9 +4,9 @@ import SwiftUI
 
 /// What the panel shows when nothing is live (docs/design/alcove-reference.md, "Idle panel"):
 /// the day on the left with its events, the month on the right with a dot on days that have
-/// events. Hover a day to preview it; click to pin it (so its Join stays reachable). Redraws once a
-/// minute, only while the panel is open. The grid follows the locale's first weekday (Alcove is
-/// Monday-first; following the locale is intentional).
+/// events. Click a day to open it: a ring springs to it and the day's column blurs across; click
+/// it again (or today) to come back. Redraws once a minute, only while the panel is open. The grid
+/// follows the locale's first weekday (Alcove is Monday-first; following the locale is intentional).
 struct CalendarHome: View {
     static let red = Color(ActivityTint.red)
     let state: CalendarPanelState
@@ -14,13 +14,17 @@ struct CalendarHome: View {
     let onOpenURL: (URL) -> Void
     @State private var hoveredDay: Int?
     @State private var selectedDay: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Day changes: a quick spring for the ring, a blur-slide for the column.
+    static let dayChange = Animation.spring(duration: 0.38, bounce: 0.18)
 
     var body: some View {
         TimelineView(.everyMinute) { ctx in
             let now = ctx.date
             let cal = Calendar.current
             let today = cal.component(.day, from: now)
-            let shownDay = hoveredDay ?? selectedDay ?? today
+            let shownDay = selectedDay ?? today
             let shownDate: Date = {
                 var c = cal.dateComponents([.year, .month], from: now)
                 c.day = shownDay
@@ -28,65 +32,143 @@ struct CalendarHome: View {
             }()
             let snapshot: CalendarSnapshot? = { if case .events(let s) = state { return s } else { return nil } }()
             let sameMonth = snapshot.map { cal.isDate($0.month, equalTo: now, toGranularity: .month) } ?? false
-            let dayEvents = sameMonth ? (snapshot?.eventsByDay[shownDay] ?? []) : []
+            let byDay = sameMonth ? (snapshot?.eventsByDay ?? [:]) : [:]
+            let dayEvents = byDay[shownDay] ?? []
             let isToday = shownDay == today
             let events = isToday ? dayEvents.filter { $0.isAllDay || $0.end > now } : dayEvents
             let hadEventsToday = isToday && !dayEvents.isEmpty
+            let showWeatherLines = isToday && weather.map { !$0.isOld } == true && events.isEmpty && state != .denied
             HStack(alignment: .top, spacing: IslandTokens.Space.l) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(shownDate.formatted(.dateTime.weekday(.wide)).uppercased())
-                        .font(IslandTokens.Font.caption.weight(.semibold))
-                        .tracking(0.6)
-                        .foregroundStyle(isToday ? Self.red : IslandTokens.Color.secondary)
+                    HStack(spacing: 6) {
+                        Text(shownDate.formatted(.dateTime.weekday(.wide)).uppercased())
+                            .font(IslandTokens.Font.caption.weight(.semibold))
+                            .tracking(0.6)
+                            .foregroundStyle(isToday ? Self.red : IslandTokens.Color.secondary)
+                        // Today's weather, once: beside the day (the full lines replace an empty day).
+                        if isToday, !showWeatherLines, let w = weather, !w.isOld {
+                            WeatherMini(weather: w)
+                        }
+                    }
                     Text(shownDate.formatted(.dateTime.day()))
                         .font(IslandTokens.Font.dayNumber)
                         .tracking(-1)
                         .monospacedDigit()
-                        .contentTransition(.numericText())
+                        .contentTransition(.numericText(countsDown: selectedDay.map { $0 < today } ?? false))
                         .padding(.top, -4)
                     Spacer(minLength: IslandTokens.Space.xs)
-                    // A clear day shows the weather instead (Alcove's "show weather on empty days").
-                    if isToday, let w = weather, !w.isOld, events.isEmpty, state != .denied {
-                        WeatherDayLines(weather: w, dayIsClear: { if case .events = state { return true } else { return false } }())
-                    } else {
-                    switch state {
-                    case .off:
-                        EmptyView()
-                    case .denied:
-                        Text("No calendar access")
-                            .font(IslandTokens.Font.body.weight(.semibold))
-                        Button("Open Settings") {
-                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") { onOpenURL(url) }
-                        }
-                        .buttonStyle(.plain)
-                        .font(IslandTokens.Font.caption.weight(.semibold))
-                        .foregroundStyle(IslandTokens.Color.accent)
-                        .frame(minHeight: IslandTokens.hitTarget, alignment: .leading)
-                    case .events:
-                        if events.isEmpty {
-                            Text(hadEventsToday ? "No more events" : "No events")
-                                .font(IslandTokens.Font.body.weight(.semibold))
-                            Text(hadEventsToday ? "Rest of the day is clear" : (isToday ? "Your day is clear" : "This day is clear"))
-                                .font(IslandTokens.Font.caption)
-                                .foregroundStyle(IslandTokens.Color.secondary)
-                                .lineLimit(1)
+                    Group {
+                        if showWeatherLines, let w = weather {
+                            WeatherDayLines(weather: w, dayIsClear: { if case .events = state { return true } else { return false } }())
                         } else {
-                            // Room for two rows; with more, one row and "+n more" (no overflow).
-                            let shown = events.count > 2 ? 1 : events.count
-                            EventRows(events: Array(events.prefix(shown)), more: events.count - shown, day: shownDate, now: now,
-                                      onOpenURL: onOpenURL)
+                            dayBody(events: events, hadEventsToday: hadEventsToday, isToday: isToday, shownDate: shownDate,
+                                    now: now, byDay: byDay, today: today)
                         }
                     }
-                    }
+                    .id(shownDay)
+                    .transition(reduceMotion ? .opacity : .asymmetric(
+                        insertion: AnyTransition(.blurReplace).combined(with: .offset(y: 5)),
+                        removal: .opacity))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .clipped()
                 .accessibilityElement(children: .contain)
-                MonthGrid(today: now, eventsByDay: sameMonth ? (snapshot?.eventsByDay ?? [:]) : [:],
-                          hovered: $hoveredDay, selected: $selectedDay)
+                MonthGrid(today: now, eventsByDay: byDay, hovered: $hoveredDay,
+                          selected: Binding(get: { selectedDay }, set: { d in
+                              withAnimation(reduceMotion ? .easeOut(duration: 0.15) : Self.dayChange) {
+                                  selectedDay = (d == today) ? nil : d
+                              }
+                          }))
             }
             .padding(.top, IslandTokens.Space.xs)
-            .animation(.easeOut(duration: 0.12), value: hoveredDay ?? selectedDay)
         }
+    }
+
+    @ViewBuilder
+    private func dayBody(events: [CalendarEvent], hadEventsToday: Bool, isToday: Bool, shownDate: Date,
+                         now: Date, byDay: [Int: [CalendarEvent]], today: Int) -> some View {
+        switch state {
+        case .off:
+            EmptyView()
+        case .denied:
+            VStack(alignment: .leading, spacing: 0) {
+                Text("No calendar access")
+                    .font(IslandTokens.Font.body.weight(.semibold))
+                Button("Open Settings") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") { onOpenURL(url) }
+                }
+                .buttonStyle(.plain)
+                .font(IslandTokens.Font.caption.weight(.semibold))
+                .foregroundStyle(IslandTokens.Color.accent)
+                .frame(minHeight: IslandTokens.hitTarget, alignment: .leading)
+            }
+        case .events:
+            if events.isEmpty {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(hadEventsToday ? "No more events" : "No events")
+                        .font(IslandTokens.Font.body.weight(.semibold))
+                    // A clear day still says something useful: what's next this month.
+                    if let next = CalendarRules.nextBusyDay(after: isToday ? today : Calendar.current.component(.day, from: shownDate), in: byDay),
+                       let e = next.events.first {
+                        UpNextLine(day: next.day, event: e, month: now)
+                    } else {
+                        Text(hadEventsToday ? "Rest of the day is clear" : (isToday ? "Your day is clear" : "This day is clear"))
+                            .font(IslandTokens.Font.caption)
+                            .foregroundStyle(IslandTokens.Color.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            } else {
+                // Room for two rows; with more, one row and "+n more" (no overflow).
+                let shown = events.count > 2 ? 1 : events.count
+                EventRows(events: Array(events.prefix(shown)), more: events.count - shown, day: shownDate, now: now,
+                          onOpenURL: onOpenURL)
+            }
+        }
+    }
+}
+
+/// "Next · Tue 2 · Standup 10:00" under an empty day.
+struct UpNextLine: View {
+    let day: Int
+    let event: CalendarEvent
+    let month: Date
+
+    var body: some View {
+        let cal = Calendar.current
+        var c = cal.dateComponents([.year, .month], from: month)
+        c.day = day
+        let date = cal.date(from: c) ?? month
+        let when = cal.isDateInTomorrow(date) ? "Tomorrow" : date.formatted(.dateTime.weekday(.abbreviated).day())
+        let time = event.isAllDay ? "" : " " + event.start.formatted(date: .omitted, time: .shortened)
+        return HStack(spacing: 4) {
+            Circle().fill(event.color.map(Color.init) ?? CalendarHome.red).frame(width: 5, height: 5)
+            Text("\(when) · \(event.title)\(time)")
+                .lineLimit(1)
+        }
+        .font(IslandTokens.Font.caption)
+        .foregroundStyle(IslandTokens.Color.secondary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Next: \(event.title), \(when)\(time)")
+    }
+}
+
+/// Glyph and temperature beside the weekday.
+struct WeatherMini: View {
+    let weather: WeatherSnapshot
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: weather.symbol)
+                .symbolRenderingMode(.multicolor)
+                .font(.system(size: 10, weight: .semibold))
+            Text(weather.temperatureText)
+                .font(IslandTokens.Font.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(IslandTokens.Color.secondary)
+        }
+        .help("\(weather.condition) · \(weather.rangeText) · \(weather.place)")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(weather.condition), \(weather.temperatureText)")
     }
 }
 
@@ -254,14 +336,15 @@ struct CountdownRing: View {
 }
 
 /// A compact month: weekday initials, days, weekends dimmed, today in a red disc, a dot under days
-/// with events (first event's calendar colour). Hover previews a day, click pins it; each day is a
-/// button so keyboard and VoiceOver users can reach it.
+/// with events (first event's calendar colour). Hover draws a faint ring; click opens the day and a
+/// ring springs over to it. Each day is a button for keyboard and VoiceOver users.
 struct MonthGrid: View {
     let today: Date
     var eventsByDay: [Int: [CalendarEvent]] = [:]
     @Binding var hovered: Int?
     @Binding var selected: Int?
     private let cal = Calendar.current
+    @Namespace private var ring
     /// Six rows every month, so the grid (and the panel) never changes height.
     static let cell = CGSize(width: 22, height: 16)
 
@@ -315,6 +398,7 @@ struct MonthGrid: View {
                 guard let d = day(at: e.location, weeks: weeks) else { return }
                 selected = selected == d ? nil : d
             })
+            .pointerStyle(.link)
             // VoiceOver and keyboard: one button per day (not drawn).
             .accessibilityRepresentation {
                 VStack {
@@ -339,7 +423,8 @@ struct MonthGrid: View {
     private func dayCell(_ day: Int?, column: Int, isToday: Bool) -> some View {
         let events = day.flatMap { eventsByDay[$0] } ?? []
         let dot = events.first.map { $0.color.map(Color.init) ?? IslandTokens.Color.secondary }
-        let marked = day != nil && (hovered == day || selected == day)
+        let isSelected = day != nil && selected == day
+        let isHovered = day != nil && hovered == day && !isSelected
         return Text(day.map(String.init) ?? "")
             .foregroundStyle(isToday ? Color.white : (Self.isWeekend(column: column, cal) ? IslandTokens.Color.secondary : IslandTokens.Color.primary))
             .frame(width: Self.cell.width, height: Self.cell.height)
@@ -348,8 +433,12 @@ struct MonthGrid: View {
                 // doesn't compete with today and keeps the event dot visible.
                 if isToday {
                     Circle().fill(CalendarHome.red).frame(width: 16, height: 16)
-                } else if marked {
-                    Circle().strokeBorder(Color.white.opacity(selected == day ? 0.85 : 0.55), lineWidth: 1).frame(width: 17, height: 17)
+                }
+                if isSelected && !isToday {
+                    Circle().strokeBorder(Color.white.opacity(0.9), lineWidth: 1.25).frame(width: 18, height: 18)
+                        .matchedGeometryEffect(id: "ring", in: ring)
+                } else if isHovered && !isToday {
+                    Circle().fill(Color.white.opacity(0.12)).frame(width: 17, height: 17)
                 }
             }
             .overlay(alignment: .bottom) {

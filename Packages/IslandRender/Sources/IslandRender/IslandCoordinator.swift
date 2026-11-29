@@ -123,6 +123,14 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
         for i in islands.values { i.content.model.weather = w }
     }
 
+    /// The battery for the open panel's corner, on every island.
+    public private(set) var battery: BatteryLevel?
+    public func setBattery(_ b: BatteryLevel?) {
+        guard b != battery else { return }
+        battery = b
+        for i in islands.values { i.content.model.battery = b }
+    }
+
     /// The output's volume for the player's slider, on every island.
     public private(set) var volume: OutputVolume?
     public func setVolume(_ v: OutputVolume?) {
@@ -179,6 +187,7 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
         updateEscapeKey()
         if t.from == .peek, t.to == .expanded { peekTask?.cancel(); peekTask = nil; peeks.clear(); peekHovered = false }
         onStateChange?(t.to)
+        if t.to != .expanded { releaseFullScreenForDrag() }
     }
 
     public func island(_ island: ScreenIsland, canCycleForward forward: Bool) -> Bool {
@@ -358,6 +367,7 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
                 island.content.model.calendar = calendar
                 island.content.model.weather = weather
                 island.content.model.volume = volume
+                island.content.model.battery = battery
                 island.setAcceptsFiles(preferences.fileTrayEnabled)
                 if preferences.isPaused { island.setPaused(true) }
                 islands[id] = island
@@ -381,7 +391,7 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
     private func refreshFullScreen() {
         for screen in NSScreen.screens {
             guard let island = islands[ScreenMetrics(screen: screen).displayID] else { continue }
-            let fullScreen = !preferences.showInFullScreen && ScreenQueries.frontmostAppIsFullScreen(on: screen)
+            let fullScreen = !preferences.showInFullScreen && !fileDragInFullScreen && ScreenQueries.frontmostAppIsFullScreen(on: screen)
             island.setSuppressed(fullScreen || hiddenUntil != nil || hiddenBySystem)
         }
     }
@@ -522,11 +532,54 @@ public final class IslandCoordinator: ScreenIslandDelegate, ActivitySink {
         dragWatcher.isNearNotch = { [weak self] p in self?.islandNear(p) != nil }
         dragWatcher.isInsideIsland = { [weak self] p in self?.islands.values.contains { $0.isInsideIsland(p) } ?? false }
         dragWatcher.onMove = { [weak self] p in
-            guard let self, !self.preferences.isPaused, self.hiddenUntil == nil else { return }
-            self.islandNear(p)?.dragApproached()
+            guard let self, !self.preferences.isPaused, self.hiddenUntil == nil else {
+                DragWatcher.trace("onMove blocked: paused=\(self?.preferences.isPaused ?? false) hidden=\(self?.hiddenUntil != nil)")
+                return
+            }
+            let island = self.islandNear(p)
+            DragWatcher.trace("onMove island=\(island != nil) states=\(self.islands.values.map { "\($0.machine.state) suppressed=\($0.isSuppressed) \($0.debugStageState)" })")
+            island?.dragApproached()
         }
-        dragWatcher.onEnd = { [weak self] in self?.islands.values.forEach { $0.dragEnded() } }
+        dragWatcher.onEnd = { [weak self] in
+            self?.islands.values.forEach { $0.dragEnded() }
+            self?.releaseFullScreenForDrag()
+        }
+        dragWatcher.onFileDragBegan = { [weak self] in self?.fileDragBegan() }
+        dragWatcher.isNearTop = { p in
+            NSScreen.screens.contains { s in s.frame.contains(CGPoint(x: p.x, y: min(p.y, s.frame.maxY - 1))) && p.y >= s.frame.maxY - 220 }
+        }
+        dragWatcher.onHeldNearTop = { [weak self] in
+            guard let self, !self.preferences.isPaused, self.hiddenUntil == nil else { return }
+            self.islands.values.forEach { $0.showDropStrip() }
+        }
+        dragWatcher.onPressEnded = { [weak self] in self?.islands.values.forEach { $0.hideDropStrip() } }
         updateDragWatcher()
+    }
+
+    /// A file drag over a full-screen app: the island joins that Space for the drag (and while
+    /// its tray stays open after a drop), then steps aside again.
+    private var fileDragInFullScreen = false
+
+    public func islandFileDragArrived(_ island: ScreenIsland) {
+        dragWatcher.markFileDrag()
+        fileDragBegan()
+    }
+
+    private func fileDragBegan() {
+        DragWatcher.trace("fileDragBegan fullscreenPref=\(preferences.showInFullScreen) fs=\(NSScreen.screens.map { ScreenQueries.frontmostAppIsFullScreen(on: $0) }) front=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "-") suppressed=\(islands.values.map(\.isSuppressed))")
+        guard !preferences.showInFullScreen, !fileDragInFullScreen,
+              NSScreen.screens.contains(where: { ScreenQueries.frontmostAppIsFullScreen(on: $0) }) else { return }
+        fileDragInFullScreen = true
+        for i in islands.values { i.setFullScreenBehavior(true) }
+        refreshFullScreen()
+    }
+
+    private func releaseFullScreenForDrag() {
+        guard fileDragInFullScreen, !dragWatcher.isTrackingFileDrag,
+              !islands.values.contains(where: { $0.machine.state == .expanded }) else { return }
+        fileDragInFullScreen = false
+        for i in islands.values { i.setFullScreenBehavior(preferences.showInFullScreen) }
+        refreshFullScreen()
     }
 
     private func islandNear(_ p: CGPoint) -> ScreenIsland? {

@@ -22,6 +22,8 @@ public final class IslandContentModel {
     public var calendar: CalendarPanelState = .off
     /// Today's weather (opt-in): the camera band's left ear, and the idle panel on a clear day.
     public var weather: WeatherSnapshot?
+    /// The Mac's battery for the open panel's top-right corner (nil on desktops).
+    public var battery: BatteryLevel?
     /// The output's volume for the player's slider (refreshed when the panel opens and on volume keys).
     public var volume: OutputVolume?
     /// Home (media, calendar) or the file tray.
@@ -40,8 +42,9 @@ public final class IslandContentModel {
 
     public init(shelf: FileShelf = .shared) { self.shelf = shelf }
 
-    /// Whether the Home/Tray tabs show: once the tray holds something (or while a drop is under way).
-    public var showsPageTabs: Bool { ZenithPreferences.shared.fileTrayEnabled && (!shelf.isEmpty || page == .tray) }
+    /// The Home/Tray tabs: always there while the file tray is on, so the tray is one click away
+    /// from the open island (empty or not).
+    public var showsPageTabs: Bool { ZenithPreferences.shared.fileTrayEnabled }
 }
 
 /// Geometry the content needs, all in points, measured from the top of the screen.
@@ -73,6 +76,18 @@ public enum MediaAction: Sendable, Equatable {
     case skip(Double)
     /// The player's volume slider (0…1, the default output).
     case setVolume(Double)
+}
+
+/// The battery as the open panel shows it.
+public struct BatteryLevel: Equatable, Sendable {
+    public var percent: Int
+    public var charging: Bool
+    public var pluggedIn: Bool
+    public init(percent: Int, charging: Bool, pluggedIn: Bool) {
+        self.percent = percent
+        self.charging = charging
+        self.pluggedIn = pluggedIn
+    }
 }
 
 /// The default output's level, for the player's volume slider.
@@ -204,15 +219,20 @@ struct ExpandedPanelView: View {
                         .frame(width: max(0, (metrics.expandedSize.width - metrics.notchWidth) / 2 - PanelMetrics.inset - IslandTokens.Space.s))
                         .padding(.leading, PanelMetrics.inset)
                         .transition(.opacity)
-                } else if let w = model.weather, !w.isOld {
-                    WeatherBadge(weather: w)
+                } else {
+                    ClockBadge()
                         .padding(.leading, PanelMetrics.inset)
                         .transition(.opacity)
                 }
                 Spacer()
                 if model.showsPageTabs {
                     PageTabs(page: model.page, count: model.shelf.files.count, onSelect: model.onPageChange)
-                        .padding(.trailing, PanelMetrics.inset - 6)
+                        .padding(.trailing, model.battery == nil ? PanelMetrics.inset - 6 : IslandTokens.Space.s)
+                        .transition(.opacity)
+                }
+                if let b = model.battery {
+                    BatteryBadge(battery: b)
+                        .padding(.trailing, PanelMetrics.inset)
                         .transition(.opacity)
                 }
             }
@@ -440,6 +460,60 @@ struct CardActionButton: View {
         }
         .buttonStyle(PressScaleStyle())
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
+    }
+}
+
+/// The camera band's left ear: the time, to the minute (redrawn once a minute while open).
+struct ClockBadge: View {
+    var body: some View {
+        TimelineView(.everyMinute) { ctx in
+            Text(ctx.date, format: .dateTime.hour().minute())
+                .font(IslandTokens.Font.compact)
+                .contentTransition(.numericText())
+                .foregroundStyle(IslandTokens.Color.primary)
+                .accessibilityLabel(ctx.date.formatted(date: .omitted, time: .shortened))
+        }
+    }
+}
+
+/// The camera band's right corner: percentage and a battery drawn to its real level (SF Symbols
+/// only have quarter steps). Green with a bolt while charging, red at 20% and below.
+struct BatteryBadge: View {
+    let battery: BatteryLevel
+
+    private var fill: Color {
+        if battery.charging { return Color(ActivityTint.green) }
+        if battery.percent <= 20 { return Color(ActivityTint.red) }
+        return IslandTokens.Color.primary
+    }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text("\(battery.percent)%")
+                .font(IslandTokens.Font.compact)
+                .contentTransition(.numericText())
+                .foregroundStyle(battery.charging ? fill : IslandTokens.Color.primary)
+            HStack(spacing: 1) {
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                        .strokeBorder(IslandTokens.Color.secondary, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(fill)
+                        .frame(width: max(2, 19 * CGFloat(battery.percent) / 100))
+                        .padding(2)
+                    if battery.charging {
+                        Image(systemName: "bolt.fill")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(.black)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                .frame(width: 25, height: 12)
+                RoundedRectangle(cornerRadius: 1).fill(IslandTokens.Color.secondary).frame(width: 1.5, height: 4)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Battery \(battery.percent) percent\(battery.charging ? ", charging" : "")")
     }
 }
 

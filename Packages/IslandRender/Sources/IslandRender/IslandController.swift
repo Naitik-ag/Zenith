@@ -17,6 +17,8 @@ public protocol ScreenIslandDelegate: AnyObject {
     func islandOpenSettings(_ island: ScreenIsland)
     func island(_ island: ScreenIsland, media action: MediaAction)
     func island(_ island: ScreenIsland, action activityID: String)
+    /// A file drag reached this island's drop strip (AppKit says so, whatever the drag's source).
+    func islandFileDragArrived(_ island: ScreenIsland)
 }
 
 /// One island on one display: the sensor and stage windows, the surface, input handling and the
@@ -37,6 +39,81 @@ public final class ScreenIsland {
     let stage: StagePanel
     let surface: IslandSurfaceView
     private let material = NSVisualEffectView()
+    /// Takes file drops while a drag is under way. The island's own windows may live in a private
+    /// SkyLight space ("Keep the island still during Space switches"), and the window server never
+    /// routes drags there; this one stays in the normal space, on every Space and over full-screen
+    /// apps. Shaped like the open panel (a near-invisible fill, so the window server hit-tests it)
+    /// and shown only during a file drag.
+    private lazy var catcher: StagePanel = {
+        let p = StagePanel(frame: stage.frame, contains: { [weak self] pt in self?.stageContains(pt) ?? false })
+        p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        p.level = NSWindow.Level(rawValue: IslandPanel.islandLevel.rawValue + 1)
+        p.stageView.layer?.addSublayer(catcherShape)
+        p.stageView.acceptsFiles = true
+        return p
+    }()
+    private let catcherShape: CAShapeLayer = {
+        let l = CAShapeLayer()
+        l.fillColor = CGColor(gray: 1, alpha: 0.01)
+        l.actions = ["path": NSNull(), "bounds": NSNull(), "position": NSNull()]
+        return l
+    }()
+
+    /// The strip around the notch that notices a file drag arriving, from anywhere (Finder, the
+    /// Dock's stacks, any Space or full-screen app): AppKit calls it only for drags carrying files.
+    /// Shown only while a held drag is near the top of the screen.
+    private lazy var strip: StagePanel = {
+        let p = StagePanel(frame: dropStripFrame, contains: { _ in true })
+        p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        p.level = NSWindow.Level(rawValue: IslandPanel.islandLevel.rawValue + 1)
+        p.stageView.layer?.backgroundColor = CGColor(gray: 1, alpha: 0.01) // hit-testable, invisible
+        p.stageView.acceptsFiles = true
+        p.stageView.dropHandler = DropHandler(
+            entered: { [weak self] in self?.stripEntered() },
+            exited: {},
+            perform: { [weak self] urls in self?.performDrop(urls) ?? false })
+        return p
+    }()
+
+    private var dropStripFrame: CGRect {
+        let top = layout.notch.screenFrame.maxY
+        let w: CGFloat = 640, h: CGFloat = 80
+        return CGRect(x: layout.notch.midX - w / 2, y: top - h, width: w, height: h).intersection(layout.notch.screenFrame)
+    }
+
+    public func showDropStrip() {
+        guard delegate?.preferences.fileTrayEnabled == true else { return }
+        if strip.frame != dropStripFrame { strip.setFrame(dropStripFrame, display: false) }
+        strip.ignoresMouseEvents = false
+        if !strip.isVisible { strip.orderFrontRegardless() }
+        // The panel's catcher, if showing, stays above the strip.
+        if catcher.isVisible { catcher.orderFrontRegardless() }
+    }
+
+    public func hideDropStrip() {
+        guard strip.isVisible else { return }
+        strip.ignoresMouseEvents = true
+        strip.orderOut(nil)
+    }
+
+    private func stripEntered() {
+        delegate?.islandFileDragArrived(self) // may bring the island out over a full-screen app first
+        dragApproached()
+    }
+
+    private func showCatcher() {
+        catcher.setFrame(stage.frame, display: false)
+        catcherShape.frame = catcher.stageView.bounds
+        catcherShape.path = IslandPathBuilder.path(for: surface.spec(for: .expanded), centerX: layout.stageSize.width / 2)
+        catcher.ignoresMouseEvents = false
+        if !catcher.isVisible { catcher.orderFrontRegardless() }
+    }
+
+    private func hideCatcher() {
+        guard catcher.isVisible else { return }
+        catcher.ignoresMouseEvents = true
+        catcher.orderOut(nil)
+    }
     let content: ContentHost
 
     private var hoverTask: Task<Void, Never>?
@@ -126,6 +203,8 @@ public final class ScreenIsland {
         ears.orderOut(nil)
         sensor.orderOut(nil)
         stage.orderOut(nil)
+        hideCatcher()
+        hideDropStrip()
     }
 
     var windowNumbers: [Int] { [sensor.windowNumber, ears.windowNumber, stage.windowNumber] }
@@ -205,6 +284,9 @@ public final class ScreenIsland {
     public func endPeek() { apply(machine.handle(.peekEnded)) }
 
     public var isSuppressed: Bool { suppressed }
+    var debugStageState: String {
+        "ignoresMouse=\(stage.ignoresMouseEvents) visible=\(stage.isVisible) onActiveSpace=\(stage.isOnActiveSpace) frame=\(stage.frame) types=\(stage.stageView.registeredDraggedTypes.count) subviewTypes=\(stage.stageView.subviews.map { $0.registeredDraggedTypes.count })"
+    }
 
     /// The panel is sized to what it shows (media player, a card, an empty line), not a fixed slab.
     private func updatePanelSize(for result: ArbiterResult, animated: Bool) {
@@ -364,7 +446,7 @@ public final class ScreenIsland {
             sv.onRightMouseDown = { [weak self, unowned sv] e in self?.showMenu(e, in: sv) }
             sv.onScroll = { [weak self] e in self?.scroll(e) }
         }
-        for target in [sensor.sensorView as DropTarget, ears.sensorView, stage.stageView] {
+        for target in [sensor.sensorView as DropTarget, ears.sensorView, stage.stageView, catcher.stageView] {
             target.dropHandler = DropHandler(
                 entered: { [weak self] in self?.dropEntered() },
                 exited: { [weak self] in self?.dropExited() },
@@ -529,10 +611,12 @@ public final class ScreenIsland {
         }
         if machine.state != .expanded { apply(machine.handle(.press)) }
         updateMouseCapture(at: Pointer.location)
+        showCatcher()
     }
 
     /// The drag finished (dropped anywhere, or cancelled). Normal hover rules take over again.
     public func dragEnded() {
+        hideCatcher()
         guard dropSession else { return }
         dropSession = false
         if content.model.drop != .none { content.model.drop = .none }

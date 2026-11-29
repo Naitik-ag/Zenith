@@ -12,6 +12,13 @@ struct CalendarRulesTests {
         return CalendarEvent(id: id, title: id, start: s, end: s.addingTimeInterval(length * 60), isAllDay: allDay)
     }
 
+    @Test func nextBusyDay() {
+        let byDay: [Int: [CalendarEvent]] = [3: [event("a", startIn: 0)], 9: [event("b", startIn: 0)], 12: []]
+        #expect(CalendarRules.nextBusyDay(after: 1, in: byDay)?.day == 3)
+        #expect(CalendarRules.nextBusyDay(after: 3, in: byDay)?.day == 9)
+        #expect(CalendarRules.nextBusyDay(after: 9, in: byDay) == nil)
+    }
+
     @Test func meetingLinks() {
         #expect(CalendarRules.meetingURL(url: URL(string: "https://us02web.zoom.us/j/123"), location: nil, notes: nil) != nil)
         #expect(CalendarRules.meetingURL(url: nil, location: "Room 4", notes: "Join: https://meet.google.com/abc-defg-hij thanks")?.host == "meet.google.com")

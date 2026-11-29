@@ -204,6 +204,9 @@ final class PulseController {
     func panelOpened() {
         nowPlaying.refreshScriptedModes()
         refreshVolume()
+        coordinator.setBattery(BatteryProvider.read().map {
+            BatteryLevel(percent: $0.percent, charging: $0.isCharging || ($0.isPluggedIn && !$0.isCharged), pluggedIn: $0.isPluggedIn)
+        })
         if prefs.weatherEnabled { weather.refreshIfStale() }
     }
     private var lastWeatherPlace: WeatherRules.Place?
