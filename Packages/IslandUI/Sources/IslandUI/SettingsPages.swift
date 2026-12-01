@@ -137,7 +137,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .calendar: "Countdowns to your next event, today's weather and your month."
         case .system: "Charging, low battery, headphones and earbuds, Focus, camera and mic."
         case .utilities: "Timers, Pomodoro, Keep Awake, downloads and the file tray."
-        case .integrations: "Put your own live activities in the island, from scripts or Claude Code."
+        case .integrations: "Put live activities in the island from Claude Code, your builds, or your own scripts."
         case .about: "Free and open source. Nothing leaves your Mac."
         }
     }
@@ -182,6 +182,7 @@ final class SettingsStatus {
     var focusNeedsAccess = false
     var apiRunning = false
     var hooksInstalled = false
+    var gradleInstalled = false
 
     func refresh(_ p: PulseStatus?) {
         guard let p else { return }
@@ -192,6 +193,7 @@ final class SettingsStatus {
         focusNeedsAccess = p.focusNeedsAccess()
         apiRunning = p.apiRunning()
         hooksInstalled = p.claudeHooksInstalled()
+        gradleInstalled = p.gradleHooksInstalled()
     }
 
     /// Re-read a moment after a toggle (permissions and providers answer asynchronously).
@@ -528,8 +530,8 @@ struct MaterialCard: View {
 }
 
 /// A wallpaper with the open island on it, in one style. A window drifts slowly behind the
-/// island so the styles show what they do: Black hides it, Glass lets it through, Frosted
-/// smears it, Blur fades it out towards the bottom.
+/// island so the styles show what they do: Black hides it, Glass clears quickly and lets it
+/// through under a lit edge, Blur fades it out slowly towards the bottom.
 struct MaterialScene: View {
     let material: IslandMaterial
     /// 0…1, the drift cycle (MaterialPicker drives one clock for all cards).
@@ -539,7 +541,6 @@ struct MaterialScene: View {
         switch material {
         case .black: 0
         case .glass: 2.5
-        case .frosted: 11
         case .blur: 7
         }
     }
@@ -555,14 +556,15 @@ struct MaterialScene: View {
                 ZStack(alignment: .top) {
                     if material.usesBlur {
                         scene.blur(radius: blurRadius).offset(x: -island.minX)
-                        if material == .frosted { Color.white.opacity(0.07) }
                     }
+                    // Solid under the camera band, then the style's own fade (as the island draws it).
+                    let start = min(1, band / island.height + 0.02)
                     LinearGradient(stops: [
                         .init(color: .black, location: 0),
                         .init(color: .black, location: band / island.height),
-                        .init(color: .black.opacity(material.tint.top), location: min(1, band / island.height + 0.02)),
-                        .init(color: .black.opacity(material.tint.bottom), location: 1),
-                    ], startPoint: .top, endPoint: .bottom)
+                    ] + material.tintStops.map {
+                        .init(color: .black.opacity($0.alpha), location: start + $0.position * (1 - start))
+                    }, startPoint: .top, endPoint: .bottom)
                     if material == .glass {
                         // The lit edge: a soft highlight from the top-left.
                         LinearGradient(colors: [.white.opacity(0.16), .clear], startPoint: .topLeading, endPoint: .center)
@@ -914,8 +916,11 @@ struct IntegrationsPage: View {
     let pulse: PulseStatus?
     @Environment(SettingsStatus.self) private var status
     @State private var error: String?
+    @State private var buildError: String?
     @State private var copied: String?
 
+    /// Android's green, darkened a little so the white glyph reads on it.
+    static let gradleGreen = Color(red: 0.16, green: 0.66, blue: 0.40)
     static let example = #"zenith show build "Building" --trailing 42% --progress 0.42 --symbol hammer"#
 
     var body: some View {
@@ -953,10 +958,10 @@ struct IntegrationsPage: View {
                 .padding(.vertical, 2)
                 HStack {
                     if status.hooksInstalled {
-                        Button("Remove Hooks", role: .destructive) { run(pulse?.removeClaudeHooks) }
+                        Button("Remove Hooks", role: .destructive) { error = run(pulse?.removeClaudeHooks) }
                         Button("Send a Test") { pulse?.sendTestActivity() }
                     } else {
-                        Button("Install Hooks") { run(pulse?.installClaudeHooks) }
+                        Button("Install Hooks") { error = run(pulse?.installClaudeHooks) }
                             .buttonStyle(.borderedProminent)
                     }
                     Spacer()
@@ -975,6 +980,47 @@ struct IntegrationsPage: View {
             }
 
             Section {
+                FeatureToggle(symbol: "hammer.fill", color: .blue, isOn: $prefs.xcodeBuildsEnabled, title: "Xcode builds",
+                              subtitle: "Shows builds from Xcode and xcodebuild as they run. Nothing to install.")
+                HStack(spacing: 10) {
+                    IconTile(symbol: "hammer.fill", color: Self.gradleGreen, size: 26)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Gradle builds")
+                        Text(gradleSubtitle)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                    Spacer(minLength: 8)
+                    if status.gradleInstalled {
+                        Label("Installed", systemImage: "checkmark.circle.fill")
+                            .labelStyle(.titleAndIcon)
+                            .foregroundStyle(.green)
+                            .font(.callout.weight(.medium))
+                        Button("Remove", role: .destructive) { buildError = run(pulse?.removeGradleHooks) }
+                            .accessibilityLabel("Remove Gradle builds")
+                    } else {
+                        Button("Install") { buildError = run(pulse?.installGradleHooks) }
+                            .accessibilityLabel("Install Gradle builds")
+                            .disabled(!prefs.activityAPIEnabled)
+                    }
+                }
+                if let buildError {
+                    Label(buildError, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout)
+                        .foregroundStyle(.red)
+                }
+                Toggle("Play a sound when a build finishes", isOn: $prefs.buildSound)
+                    .disabled(!prefs.xcodeBuildsEnabled && !(status.gradleInstalled && prefs.activityAPIEnabled))
+            } header: {
+                Text("Builds")
+            } footer: {
+                Text("Install adds zenith-builds.gradle to ~/.gradle/init.d (Gradle 8.1 or newer). It never fails or slows a build. Xcode builds with a custom DerivedData folder don't show.")
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
                 if let path = pulse?.cliPath(), !path.isEmpty {
                     CopyRow(label: "Command", text: path, copied: $copied)
                 }
@@ -989,9 +1035,21 @@ struct IntegrationsPage: View {
         }
     }
 
-    private func run(_ action: (@MainActor () -> String?)?) {
-        error = action?()
+    private var gradleSubtitle: String {
+        switch (prefs.activityAPIEnabled, status.gradleInstalled) {
+        case (false, true): "Installed. Turn on the Activity API to see builds."
+        case (false, false): "Turn on the Activity API first."
+        case (true, true): "Connected. Your builds show in the island."
+        case (true, false): "Shows Android Studio and command-line builds as they run."
+        }
+    }
+
+    /// Runs an install or remove; returns its error (nil when it worked).
+    @discardableResult
+    private func run(_ action: (@MainActor () -> String?)?) -> String? {
+        let e = action?()
         status.refresh(pulse)
+        return e
     }
 }
 

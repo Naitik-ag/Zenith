@@ -50,7 +50,7 @@ Geometry is never hard-coded: the notch comes from the screen (`auxiliaryTopLeft
 | Separators | white 12 % |
 | Cards on black | `#1C1C1C` (white 0.11), solid |
 | Accent | The person's accent from Settings, else the system accent. Now Playing takes its accent from the album art, clamped to keep 4.5:1 on black |
-| Activity tints | orange (timers), red (Pomodoro focus, recording, calendar soon), green (breaks, charging, done), indigo (Focus), sky (downloads) |
+| Activity tints | orange (timers), red (Pomodoro focus, recording, calendar soon), green (breaks, charging, done), indigo (Focus), sky (downloads), purple (builds) |
 | Scrubber fill | light grey (`0.86, 0.86, 0.88`): the artwork carries the colour |
 
 No decorative gradients inside the island. Colour means something: a tint says which activity, a semantic colour says state.
@@ -82,7 +82,7 @@ Text is never smaller than 11 pt.
 
 ## Materials
 
-The island is **Black** by default, indistinguishable from the notch. Three optional styles (Settings › Appearance) apply only while the panel is open: **Frosted**, **Glass** (with a faint rim) and **Blur** (progressive: black at the top fading to blur). The camera zone always stays pure black. Never blur while dormant or compact (the GPU would redraw every time the backdrop changes). Reduce Transparency falls back to solid black.
+The island is **Black** by default, indistinguishable from the notch. Two optional styles (Settings › Appearance) apply only while the panel is open, and both keep the camera band pure black. **Glass** fades quickly (about the first third of the panel) from black to clear glass under a lit rim. **Blur** fades evenly from black at the top to blur at the bottom, so it stays dark through the middle. The quick clear fade and the rim are what tell them apart. Never blur while dormant or compact (the GPU would redraw every time the backdrop changes). Reduce Transparency falls back to solid black.
 
 ## Motion
 

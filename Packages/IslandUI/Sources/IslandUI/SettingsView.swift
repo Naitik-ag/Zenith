@@ -21,6 +21,10 @@ public struct PulseStatus {
     public var claudeHooksInstalled: @MainActor () -> Bool = { false }
     public var installClaudeHooks: @MainActor () -> String? = { nil }
     public var removeClaudeHooks: @MainActor () -> String? = { nil }
+    /// Gradle build reporting (an init script in ~/.gradle/init.d): installed?, install, remove.
+    public var gradleHooksInstalled: @MainActor () -> Bool = { false }
+    public var installGradleHooks: @MainActor () -> String? = { nil }
+    public var removeGradleHooks: @MainActor () -> String? = { nil }
     /// Where the `zenith` command-line tool was put (installed with the hooks).
     public var cliPath: @MainActor () -> String = { "" }
     /// Shows a sample activity, so you can see the API work.

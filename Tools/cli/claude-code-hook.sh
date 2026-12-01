@@ -6,5 +6,8 @@ SOCK="$HOME/Library/Application Support/Zenith/zenith.sock"
 [ -S "$SOCK" ] || exit 0
 event=$(cat | tr -d '\n\r')
 [ -n "$event" ] || exit 0
-printf '{"op":"claude","event":%s}\n' "$event" | nc -U "$SOCK" >/dev/null 2>&1 &
+# The app this session runs in (macOS sets it for processes an app launches), so clicking the
+# session in Zenith can bring that app forward. Only bundle-id characters get through.
+app=$(printf '%s' "${__CFBundleIdentifier:-}" | tr -cd 'A-Za-z0-9.-')
+printf '{"op":"claude","app":"%s","event":%s}\n' "$app" "$event" | nc -U "$SOCK" >/dev/null 2>&1 &
 exit 0

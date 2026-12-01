@@ -18,6 +18,8 @@ public final class ActivityServer {
 
     private weak var sink: ActivitySink?
     public let claude: ClaudeSessions
+    /// Gradle builds from Zenith's init script (handled by the app's build provider).
+    public var onBuild: ((GradleBuildEvent) -> Void)?
     private var listenFD: Int32 = -1
     private var acceptSource: DispatchSourceRead?
     private var expiries: [String: Task<Void, Never>] = [:]
@@ -90,6 +92,10 @@ public final class ActivityServer {
     /// Reads one client off the main thread (a slow writer can't stall the island), then handles
     /// its lines on the main actor. Messages are small; reading stops at 64 KB.
     private func read(from fd: Int32) {
+        // Accepted sockets inherit the listener's O_NONBLOCK on macOS: without clearing it, a client
+        // that connects and then writes a moment later (a JVM, a slow script) read as empty and
+        // got hung up on. Blocking reads, bounded by the 2 s timeout below, wait for it.
+        _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK)
         var tv = timeval(tv_sec: 2, tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         DispatchQueue.global(qos: .utility).async {
@@ -134,6 +140,8 @@ public final class ActivityServer {
             sink?.end(id)
         case .claude(let e):
             claude.handle(e)
+        case .build(let e):
+            onBuild?(e)
         }
     }
 }

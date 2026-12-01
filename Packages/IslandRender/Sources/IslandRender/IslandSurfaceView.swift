@@ -72,7 +72,7 @@ public final class IslandSurfaceView: NSView {
         rim.strokeColor = CGColor(gray: 1, alpha: 1)
         rim.opacity = 0
         tintMask.actions = Self.noActions
-        tintMask.colors = [CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: 1)]
+        tintMask.colors = Array(repeating: CGColor(gray: 0, alpha: 1), count: 2 + IslandMaterial.stopCount)
         body.actions = Self.noActions
         body.masksToBounds = true
         body.anchorPoint = CGPoint(x: 0.5, y: 0)
@@ -464,7 +464,7 @@ public final class IslandSurfaceView: NSView {
         bubbles.removeAll()
     }
 
-    // MARK: - Material (Frosted, Glass, Blur)
+    // MARK: - Material (Glass, Blur)
 
     private var followers: [CAShapeLayer] { [materialMask, rim] + (outline.map { [$0] } ?? []) }
 
@@ -477,11 +477,13 @@ public final class IslandSurfaceView: NSView {
         materialOpen = open
         guard changed else { return m.usesBlur && open }
         let on = m.usesBlur && open
-        let t = on ? m.tint : (top: 1.0, bottom: 1.0)
-        let colors = [CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: t.top), CGColor(gray: 0, alpha: t.bottom)]
+        // The camera band is always solid; below it, the style's fade (all black while closed).
+        let fade = (on ? m : .black).tintStops.map { CGColor(gray: 0, alpha: $0.alpha) }
+        let colors = [CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: 1)] + fade
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         shape.mask = m.usesBlur ? tintMask : nil
+        tintMask.locations = tintLocations()
         if animated {
             let from = tintMask.presentation()?.colors ?? tintMask.colors
             let a = CABasicAnimation(keyPath: "colors")
@@ -502,18 +504,23 @@ public final class IslandSurfaceView: NSView {
         return on
     }
 
-    /// The gradient runs from the bottom of the camera band to the bottom of the open panel.
+    /// Solid black down to the bottom of the camera band, then the style's stops spread over the
+    /// open panel (y-down: 0 is the top of the screen).
+    private func tintLocations() -> [NSNumber] {
+        let h = max(1, root.bounds.height)
+        let band = layout.notch.height / h
+        let start = min(1, band + 0.02)
+        let bottom = min(1, max(start + 0.01, layout.spec(for: .expanded).height / h))
+        return [0, NSNumber(value: band)] + material.tintStops.map { NSNumber(value: start + $0.position * (bottom - start)) }
+    }
+
     private func layoutMaterial() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         tintMask.frame = root.bounds
-        let h = max(1, root.bounds.height)
-        let band = layout.notch.height / h
-        let bottom = max(band + 0.01, layout.spec(for: .expanded).height / h)
-        // y-down root: start (0) is the top of the screen.
         tintMask.startPoint = CGPoint(x: 0.5, y: 0)
         tintMask.endPoint = CGPoint(x: 0.5, y: 1)
-        tintMask.locations = [0, NSNumber(value: band), NSNumber(value: min(1, band + 0.02)), NSNumber(value: min(1, bottom))]
+        tintMask.locations = tintLocations()
         // The blur view's layer is y-up; paths are y-down, so the mask is flipped about its centre.
         materialMask.bounds = CGRect(origin: .zero, size: root.bounds.size)
         materialMask.position = CGPoint(x: root.bounds.midX, y: root.bounds.midY)

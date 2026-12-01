@@ -59,6 +59,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         coordinator.setAllowsCapture(defaults.bool(forKey: "ZenithAllowCapture"))
         installStatusItem()
         observeMenuBarIcon()
+        Task.detached(priority: .utility) {
+            ClaudeHooks.refreshScriptsIfInstalled()
+            GradleHooks.refreshIfInstalled()
+        }
         welcome.accessibilityGranted = { AXIsProcessTrusted() }
         welcome.requestAccessibility = { [pulse] in pulse.requestAccessibility() }
         welcome.onAccessibilityGranted = { [coordinator] in coordinator.preferences.replaceSystemHUDs = true }
@@ -325,6 +329,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             status.removeClaudeHooks = {
                 do { try ClaudeHooks.uninstall(); return nil } catch { return error.localizedDescription }
+            }
+            status.gradleHooksInstalled = { GradleHooks.isInstalled }
+            status.installGradleHooks = {
+                do { try GradleHooks.install(); return nil } catch { return error.localizedDescription }
+            }
+            status.removeGradleHooks = {
+                do { try GradleHooks.uninstall(); return nil } catch { return error.localizedDescription }
             }
             status.cliPath = { FileManager.default.fileExists(atPath: ClaudeHooks.cliURL.path) ? ClaudeHooks.cliURL.path : "" }
             status.sendTestActivity = { pulse.sendTestActivity() }

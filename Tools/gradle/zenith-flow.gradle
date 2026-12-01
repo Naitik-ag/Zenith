@@ -1,0 +1,104 @@
+// Zenith's Gradle build reporting (applied by ~/.gradle/init.d/zenith-builds.gradle on Gradle 8.1+).
+// Sends one line of JSON to Zenith's local socket when a build starts and when it ends.
+// Configuration-cache safe: the end is a dataflow action, the start a build service that is
+// created as soon as the first task runs, so a cache hit still reports both.
+import org.gradle.api.flow.FlowAction
+import org.gradle.api.flow.FlowParameters
+import org.gradle.api.flow.FlowProviders
+import org.gradle.api.flow.FlowScope
+import org.gradle.api.provider.Property
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
+import org.gradle.api.tasks.Input
+import org.gradle.build.event.BuildEventsListenerRegistry
+import org.gradle.tooling.events.FinishEvent
+import org.gradle.tooling.events.OperationCompletionListener
+import javax.inject.Inject
+
+class ZenithSocket {
+    /// `info`: the build's fields as JSON (Gradle properties can't hold a Map).
+    static void send(Map message, String info) {
+        try {
+            send(message + (Map) new groovy.json.JsonSlurper().parseText(info))
+        } catch (Throwable ignored) {
+        }
+    }
+
+    static void send(Map message) {
+        try {
+            String path = System.getenv("ZENITH_SOCKET") ?: (System.getProperty("user.home") + "/Library/Application Support/Zenith/zenith.sock")
+            if (!new File(path).exists()) return
+            // java.net.UnixDomainSocketAddress is Java 16+; looked up by name so older JDKs just skip.
+            def address = Class.forName("java.net.UnixDomainSocketAddress").getMethod("of", String).invoke(null, path)
+            def channel = java.nio.channels.SocketChannel.open((java.net.SocketAddress) address)
+            try {
+                channel.write(java.nio.ByteBuffer.wrap((groovy.json.JsonOutput.toJson(message) + "\n").getBytes("UTF-8")))
+            } finally {
+                channel.close()
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+}
+
+/// Created when the build's first task finishes (cache hit or not): reports the start once.
+abstract class ZenithBuildStart implements BuildService<Params>, OperationCompletionListener {
+    interface Params extends BuildServiceParameters {
+        Property<String> getInfo()
+    }
+
+    ZenithBuildStart() {
+        ZenithSocket.send([op: "build", event: "start"], parameters.info.getOrElse("{}"))
+    }
+
+    @Override
+    void onFinish(FinishEvent event) {}
+}
+
+abstract class ZenithBuildEnd implements FlowAction<Params> {
+    interface Params extends FlowParameters {
+        @Input Property<String> getInfo()
+        @Input Property<Boolean> getFailed()
+    }
+
+    @Override
+    void execute(Params p) {
+        ZenithSocket.send([op: "build", event: "end", failed: p.failed.getOrElse(false)], p.info.getOrElse("{}"))
+    }
+}
+
+abstract class ZenithBuildPlugin implements Plugin<Gradle> {
+    @Inject abstract FlowScope getFlowScope()
+    @Inject abstract FlowProviders getFlowProviders()
+    @Inject abstract BuildEventsListenerRegistry getRegistry()
+
+    @Override
+    void apply(Gradle gradle) {
+        // After settings, so the name is the project's own (rootProject.name). On a configuration
+        // cache hit this doesn't run again: the cached service and action carry the same info.
+        gradle.settingsEvaluated { settings ->
+            def start = gradle.startParameter
+            def props = start.projectProperties
+            def sysProps = start.systemPropertiesArgs
+            Map info = [
+                tool: "gradle",
+                dir: settings.rootDir.absolutePath,
+                project: settings.rootProject.name,
+                tasks: start.taskNames.collect { it.tokenize(':').last() }.unique().take(3).join(" "),
+                ide: props["android.injected.invoked.from.ide"] == "true" || sysProps.containsKey("idea.version") || System.getProperty("idea.active") == "true",
+                sync: sysProps["idea.sync.active"] == "true" || props["android.injected.build.model.only"] == "true",
+            ]
+            String json = groovy.json.JsonOutput.toJson(info)
+            // A cache miss reports the start right away; the service covers cache hits.
+            ZenithSocket.send([op: "build", event: "start"] + info)
+            def service = gradle.sharedServices.registerIfAbsent("zenithBuildStart", ZenithBuildStart) { it.parameters.info.set(json) }
+            registry.onTaskCompletion(service)
+            flowScope.always(ZenithBuildEnd) { spec ->
+                spec.parameters.info.set(json)
+                spec.parameters.failed.set(flowProviders.buildWorkResult.map { it.failure.present })
+            }
+        }
+    }
+}
+
+apply plugin: ZenithBuildPlugin

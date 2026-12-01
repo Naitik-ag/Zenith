@@ -13,6 +13,8 @@ public final class ClaudeSessions {
     public static let symbol = "sparkle"
     /// A session nobody hears from for this long is assumed gone (terminal closed mid-turn).
     public static let staleAfter: TimeInterval = 30 * 60
+    /// Opened from a session's card when the hook couldn't say which app the session runs in.
+    public static let desktopApp = "com.anthropic.claudefordesktop"
 
     public enum Phase: Equatable, Sendable { case working, waiting }
 
@@ -22,6 +24,8 @@ public final class ClaudeSessions {
         var started: Date
         var lastEvent: Date
         var detail: String?
+        /// The app the session runs in (bundle id), opened from its card.
+        var app: String?
     }
 
     private weak var sink: ActivitySink?
@@ -39,12 +43,14 @@ public final class ClaudeSessions {
         let id = e.sessionID
         let project = e.cwd.map { URL(fileURLWithPath: $0).lastPathComponent } ?? sessions[id]?.project ?? "Claude Code"
         let t = now()
+        let app = e.hostApp ?? sessions[id]?.app ?? Self.desktopApp
         switch e.name {
         case "UserPromptSubmit":
-            sessions[id] = Session(project: project, phase: .working, started: t, lastEvent: t, detail: nil)
+            sessions[id] = Session(project: project, phase: .working, started: t, lastEvent: t, detail: nil, app: app)
         case "PreToolUse", "PostToolUse":
             // A tool running means any permission prompt was answered.
             var s = sessions[id] ?? Session(project: project, phase: .working, started: t, lastEvent: t)
+            s.app = app
             s.phase = .working
             s.lastEvent = t
             if e.name == "PreToolUse" { s.detail = Self.describe(tool: e.toolName, file: e.toolFile) }
@@ -56,14 +62,18 @@ public final class ClaudeSessions {
             s.lastEvent = t
             s.detail = Self.shorten(e.message) ?? "Needs your OK"
             sessions[id] = s
-            sink?.peek(Activity(id: "claude.ask", priority: .hud, title: s.project, subtitle: s.detail,
-                                symbol: "hand.raised.fill", trailingText: "Needs you", tint: .orange), duration: .milliseconds(3000))
+            var ask = Activity(id: "claude.ask", priority: .hud, title: s.project, subtitle: s.detail,
+                               symbol: "hand.raised.fill", trailingText: "Needs you", tint: .orange)
+            ask.appBundleID = s.app
+            sink?.peek(ask, duration: .milliseconds(3000))
         case "Stop":
             guard let s = sessions.removeValue(forKey: id) else { break }
             sink?.end(Self.activityID(id))
             let took = Self.elapsed(t.timeIntervalSince(s.started))
-            sink?.peek(Activity(id: "claude.done", priority: .hud, title: s.project, subtitle: "Finished in \(took)",
-                                symbol: "checkmark.circle.fill", trailingText: "Done", tint: .green), duration: .milliseconds(2600))
+            var done = Activity(id: "claude.done", priority: .hud, title: s.project, subtitle: "Finished in \(took)",
+                                symbol: "checkmark.circle.fill", trailingText: "Done", tint: .green)
+            done.appBundleID = s.app
+            sink?.peek(done, duration: .milliseconds(2600))
             if playsSound() { Self.chime() }
         case "SessionEnd":
             sessions[id] = nil
@@ -83,11 +93,13 @@ public final class ClaudeSessions {
         }
         for (id, s) in sessions {
             let waiting = s.phase == .waiting
-            sink?.upsert(Activity(id: Self.activityID(id), priority: waiting ? .call : .ambient, title: s.project,
-                                  subtitle: s.detail ?? (waiting ? "Needs your OK" : "Working"),
-                                  symbol: waiting ? "hand.raised.fill" : Self.symbol,
-                                  trailingText: waiting ? "Needs you" : Self.elapsed(t.timeIntervalSince(s.started)),
-                                  updatedAt: s.lastEvent, tint: waiting ? .orange : Self.tint))
+            var a = Activity(id: Self.activityID(id), priority: waiting ? .call : .ambient, title: s.project,
+                             subtitle: s.detail ?? (waiting ? "Needs your OK" : "Working"),
+                             symbol: waiting ? "hand.raised.fill" : Self.symbol,
+                             trailingText: waiting ? "Needs you" : Self.elapsed(t.timeIntervalSince(s.started)),
+                             updatedAt: s.lastEvent, tint: waiting ? .orange : Self.tint)
+            a.appBundleID = s.app ?? Self.desktopApp
+            sink?.upsert(a)
         }
         schedule()
     }

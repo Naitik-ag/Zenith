@@ -387,6 +387,18 @@ struct PrimaryCard: View {
     var onAction: (String) -> Void = { _ in }
 
     var body: some View {
+        if let id = activity.appBundleID, let url = AppOpener.url(for: id) {
+            // The card opens the app behind it (a Claude Code session: the app it runs in).
+            Button { AppOpener.open(url) } label: { content.contentShape(Rectangle()) }
+                .buttonStyle(PressScaleStyle())
+                .help("Open \(AppOpener.name(of: url))")
+                .accessibilityHint("Opens \(AppOpener.name(of: url))")
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         HStack(alignment: .center, spacing: IslandTokens.Space.m) {
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -648,5 +660,28 @@ struct WeatherBadge: View {
         .help("\(weather.condition) · \(weather.rangeText) · \(weather.place)")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(weather.condition), \(weather.temperatureText), in \(weather.place)")
+    }
+}
+
+/// Brings an app forward (launching it if needed). App URLs are looked up once per bundle id.
+@MainActor
+enum AppOpener {
+    private static var cache: [String: URL?] = [:]
+
+    static func url(for bundleID: String) -> URL? {
+        if let hit = cache[bundleID] { return hit }
+        let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+        cache[bundleID] = url
+        return url
+    }
+
+    static func name(of url: URL) -> String {
+        FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+    }
+
+    static func open(_ url: URL) {
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: config)
     }
 }

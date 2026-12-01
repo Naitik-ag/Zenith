@@ -40,8 +40,28 @@ final class PulseController {
     private lazy var api: ActivityServer = {
         let s = ActivityServer(sink: coordinator)
         s.claude.playsSound = { [prefs] in prefs.claudeDoneSound }
+        s.onBuild = { [weak self] e in self?.gradleBuild(e) }
         return s
     }()
+    private lazy var builds: BuildProvider = {
+        let b = BuildProvider(sink: coordinator)
+        b.playsSound = { [prefs] in prefs.buildSound }
+        return b
+    }()
+    private lazy var xcodeBuilds = XcodeBuildWatcher(builds: builds)
+
+    /// A Gradle build from Zenith's init script (Settings › Integrations › Gradle Builds).
+    private func gradleBuild(_ e: GradleBuildEvent) {
+        let key = "gradle:" + e.dir
+        let app = e.fromIDE ? BuildProvider.androidStudio : nil
+        Logger(subsystem: "dev.debz.zenith", category: "builds")
+            .notice("builds: gradle \(e.ended ? (e.failed ? "failed" : "ended") : "started", privacy: .public) \(e.project)")
+        if e.ended {
+            builds.ended(key: key, outcome: e.failed ? .failed : .succeeded, tool: .gradle, project: e.project, app: app, sync: e.sync)
+        } else {
+            builds.started(key: key, tool: .gradle, project: e.project, detail: e.tasks, app: app, sync: e.sync)
+        }
+    }
     var apiRunning: Bool { api.isRunning }
 
     /// Settings › Integrations › Send a Test.
@@ -273,6 +293,7 @@ final class PulseController {
             _ = prefs.idleActivity
             _ = prefs.downloadsEnabled
             _ = prefs.activityAPIEnabled
+            _ = prefs.xcodeBuildsEnabled
             _ = prefs.focusEnabled
             _ = prefs.weatherEnabled
             _ = prefs.weatherPlace
@@ -305,7 +326,11 @@ final class PulseController {
         toggle("chime", prefs.hourlyChime, on: chime.start, off: chime.stop)
         idle.set(prefs.idleActivity)
         toggle("downloads", prefs.downloadsEnabled, on: downloads.start, off: downloads.stop)
-        toggle("api", prefs.activityAPIEnabled, on: api.start, off: api.stop)
+        toggle("api", prefs.activityAPIEnabled, on: api.start, off: { [api, builds] in
+            api.stop()
+            builds.endAll(.gradle)
+        })
+        toggle("xcodeBuilds", prefs.xcodeBuildsEnabled, on: xcodeBuilds.start, off: xcodeBuilds.stop)
         toggle("focus", prefs.focusEnabled, on: focus.start, off: focus.stop)
         // Restarted when the place changes, so a new city fetches at once.
         let place = weatherPlace

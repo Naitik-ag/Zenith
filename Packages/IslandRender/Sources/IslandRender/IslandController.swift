@@ -185,7 +185,7 @@ public final class ScreenIsland {
 
         stage.stageView.contains = { [weak self] p in self?.stageContains(p) ?? false }
         stage.stageView.addSubview(surface)
-        // The blur behind Frosted/Glass/Blur: hidden (and free) except while the panel is open.
+        // The blur behind Glass/Blur: hidden (and free) except while the panel is open.
         material.frame = surface.frame
         material.autoresizingMask = [.width, .height]
         material.material = .hudWindow
@@ -358,7 +358,7 @@ public final class ScreenIsland {
     }
     private var earActivityID: String?
 
-    /// Frosted/Glass/Blur: the blur shows while the panel is open, and hides once it has closed
+    /// Glass/Blur: the blur shows while the panel is open, and hides once it has closed
     /// (the tint fades back to black first, so nothing flashes).
     public func updateMaterial(open: Bool, animated: Bool) {
         let style = delegate?.preferences.islandMaterial ?? .black

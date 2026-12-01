@@ -42,6 +42,14 @@ enum ClaudeHooks {
         }
     }
 
+    /// After an update, re-copies the scripts if the hooks are installed and the bundled hook script
+    /// changed, so sessions pick up what the new version sends without reinstalling.
+    static func refreshScriptsIfInstalled() {
+        guard isInstalled, let src = Bundle.main.url(forResource: "claude-code-hook.sh", withExtension: nil),
+              !FileManager.default.contentsEqual(atPath: src.path, andPath: scriptURL.path) else { return }
+        try? installScripts()
+    }
+
     static func install() throws {
         try installScripts()
         var settings = try readSettings() ?? [:]

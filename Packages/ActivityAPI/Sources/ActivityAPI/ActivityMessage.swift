@@ -8,6 +8,7 @@ import IslandCore
 ///     {"op":"peek","id":"deploy","title":"Deployed","trailing":"Done","seconds":2}
 ///     {"op":"end","id":"build"}
 ///     {"op":"claude","event":{…the hook's own JSON from Claude Code…}}
+///     {"op":"build","event":"start","tool":"gradle","dir":"/path","project":"app","tasks":"assembleDebug"}
 ///
 /// Ids are namespaced ("api.build") so a script can't replace a built-in activity.
 public enum ActivityMessage: Equatable, Sendable {
@@ -15,6 +16,7 @@ public enum ActivityMessage: Equatable, Sendable {
     case peek(Activity, seconds: Double)
     case end(id: String)
     case claude(ClaudeHookEvent)
+    case build(GradleBuildEvent)
 
     public static let idPrefix = "api."
     public static let maxTTL: TimeInterval = 24 * 3600
@@ -37,7 +39,10 @@ public enum ActivityMessage: Equatable, Sendable {
             return .end(id: idPrefix + id)
         case "claude":
             guard let e = o["event"] as? [String: Any] else { throw .missing("event") }
-            return .claude(ClaudeHookEvent(e))
+            return .claude(ClaudeHookEvent(e, hostApp: o["app"] as? String))
+        case "build":
+            guard let e = GradleBuildEvent(o) else { throw .missing("event, dir") }
+            return .build(e)
         default:
             throw .unknownOp
         }
@@ -75,8 +80,13 @@ public struct ClaudeHookEvent: Equatable, Sendable {
     public var toolName: String?
     /// The file a tool works on (Edit, Write, Read), if any.
     public var toolFile: String?
+    /// Bundle id of the app the session runs in (the Claude app, Terminal, an editor), when the
+    /// hook could tell. Added by Zenith's hook script, not by Claude Code.
+    public var hostApp: String?
 
-    public init(name: String, sessionID: String, cwd: String? = nil, message: String? = nil, toolName: String? = nil, toolFile: String? = nil) {
+    public init(name: String, sessionID: String, cwd: String? = nil, message: String? = nil, toolName: String? = nil, toolFile: String? = nil,
+                hostApp: String? = nil) {
+        self.hostApp = Self.bundleID(hostApp)
         self.name = name
         self.sessionID = sessionID
         self.cwd = cwd
@@ -85,7 +95,8 @@ public struct ClaudeHookEvent: Equatable, Sendable {
         self.toolFile = toolFile
     }
 
-    init(_ o: [String: Any]) {
+    init(_ o: [String: Any], hostApp: String? = nil) {
+        self.hostApp = Self.bundleID(hostApp)
         name = o["hook_event_name"] as? String ?? ""
         sessionID = o["session_id"] as? String ?? "default"
         cwd = o["cwd"] as? String
@@ -93,5 +104,49 @@ public struct ClaudeHookEvent: Equatable, Sendable {
         toolName = o["tool_name"] as? String
         let input = o["tool_input"] as? [String: Any]
         toolFile = (input?["file_path"] as? String ?? input?["notebook_path"] as? String)
+    }
+
+    /// A plausible bundle id ("com.apple.Terminal"), or nil.
+    static func bundleID(_ s: String?) -> String? {
+        guard let s, !s.isEmpty, s.count <= 155, s.contains("."),
+              s.unicodeScalars.allSatisfy({ $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "." || $0 == "-") }) else { return nil }
+        return s
+    }
+}
+
+/// A Gradle build starting or ending, from Zenith's Gradle init script (Tools/gradle).
+public struct GradleBuildEvent: Equatable, Sendable {
+    public var ended: Bool
+    public var failed: Bool
+    /// The build's root directory: one build per directory at a time (Gradle locks it).
+    public var dir: String
+    public var project: String
+    /// The tasks asked for, shortened ("assembleDebug").
+    public var tasks: String?
+    /// Started from Android Studio (clicking it brings Studio forward).
+    public var fromIDE: Bool
+    /// Android Studio's project sync rather than a build.
+    public var sync: Bool
+
+    public init(ended: Bool, failed: Bool = false, dir: String, project: String, tasks: String? = nil, fromIDE: Bool = false, sync: Bool = false) {
+        self.ended = ended
+        self.failed = failed
+        self.dir = dir
+        self.project = project
+        self.tasks = tasks
+        self.fromIDE = fromIDE
+        self.sync = sync
+    }
+
+    init?(_ o: [String: Any]) {
+        let event = o["event"] as? String
+        guard event == "start" || event == "end", let dir = o["dir"] as? String, !dir.isEmpty else { return nil }
+        func text(_ k: String, _ max: Int) -> String? {
+            guard let s = (o[k] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
+            return String(s.prefix(max))
+        }
+        self.init(ended: event == "end", failed: o["failed"] as? Bool ?? false, dir: String(dir.prefix(1024)),
+                  project: text("project", 60) ?? URL(fileURLWithPath: dir).lastPathComponent,
+                  tasks: text("tasks", 60), fromIDE: o["ide"] as? Bool ?? false, sync: o["sync"] as? Bool ?? false)
     }
 }

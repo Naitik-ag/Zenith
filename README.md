@@ -60,7 +60,7 @@ Updating, uninstalling and troubleshooting are in **[INSTALL.md](INSTALL.md)**.
 - **Pages:** with music playing you can still check the calendar or a timer. Swipe sideways in the open island to move between live activities and the calendar.
 - **Trackpad gestures:** pull down to open, swipe up to close.
 - **Several activities at once.** A priority arbiter picks what owns the island; up to two more show as side bubbles.
-- **Four styles:** solid Black (the default, indistinguishable from the notch), Frosted, Glass and a progressive Blur.
+- **Three styles:** solid Black (the default, indistinguishable from the notch), Glass (clears quickly under a lit edge) and a progressive Blur.
 - **Stays out of the way:**
   - It hides in full-screen apps, during Mission Control and while a game is in front, and never appears in screenshots or screen shares.
   - It works on Macs without a notch (as a floating pill) and on external displays.
@@ -86,7 +86,8 @@ Updating, uninstalling and troubleshooting are in **[INSTALL.md](INSTALL.md)**.
   zenith show build "Building" --trailing 42% --progress 0.42 --symbol hammer
   zenith end build
   ```
-- **Claude Code:** one click in Settings › Integrations installs hooks that show each session in the island: working (with time elapsed and what it's doing), **Needs you** when it asks for permission, and **Done** when it finishes.
+- **Claude Code:** one click in Settings › Integrations installs hooks that show each session in the island: working (with time elapsed and what it's doing), **Needs you** when it asks for permission, and **Done** when it finishes. Click a session to jump to the app it runs in.
+- **Builds:** Gradle builds (Android Studio and the command line) and Xcode builds show in the island while they run, counting up, then **Done** or **Failed**. Xcode needs no setup; Gradle is one click in Settings › Integrations.
 
 **File tray**
 - Drag files toward the notch and the island opens a drop zone, even over full-screen apps and from the Dock. Drop them to keep them for later.

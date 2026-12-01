@@ -39,6 +39,8 @@ public struct Activity: Identifiable, Sendable, Equatable {
     /// A button on the open card ("Turn Off", "Stop"). Pressing it calls the coordinator's
     /// `onActivityAction` with this activity's id.
     public var actionTitle: String?
+    /// The app behind the activity (bundle id). Clicking the open card brings it forward.
+    public var appBundleID: String?
 
     public init(id: String, priority: ActivityPriority, title: String, subtitle: String? = nil, symbol: String,
                 trailingText: String? = nil, trailingSymbol: String? = nil, progress: Double? = nil, updatedAt: Date = .now,

@@ -1,0 +1,13 @@
+// Zenith (~/.gradle/init.d/zenith-builds.gradle): shows this Gradle build in the island (Android Studio and the command line).
+// Installed by Zenith (Settings › Integrations › Gradle builds), removed the same way.
+// It never fails or slows a build: everything is guarded, and if Zenith isn't running it does
+// nothing. Builds on Gradle 8.1 or newer report how they ended; older ones are left alone.
+import org.gradle.util.GradleVersion
+
+if (GradleVersion.current().baseVersion < GradleVersion.version("8.1")) return
+def flow = new File(System.getProperty("user.home"), "Library/Application Support/Zenith/gradle/zenith-flow.gradle")
+if (!flow.isFile()) return
+try {
+    apply from: flow
+} catch (Throwable ignored) {
+}

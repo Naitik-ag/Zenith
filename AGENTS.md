@@ -42,6 +42,7 @@ App/                     @main app: status item, menus, Settings window, install
   Installer.swift        Move-to-Applications (staged copy, quarantine cleared, DMG ejected, relaunch)
   WelcomeWindow.swift    First-run window: move step, welcome step, window flies into the notch
   ClaudeHooks.swift      Installs/removes Claude Code hooks in ~/.claude/settings.json (with backup)
+  GradleHooks.swift      Installs/removes the Gradle init script (~/.gradle/init.d/zenith-builds.gradle)
   Zenith.entitlements    apple-events + calendars (hardened runtime)
 Packages/
   IslandCore/            Pure Swift. NotchGeometry, IslandShape (IslandLayout, IslandPathBuilder),
@@ -59,13 +60,16 @@ Packages/
                          NowPlaying/ (helper stream, artwork, waveform, Music/Spotify scripting)
                          HUD/ (media-key tap, volume, brightness, keyboard backlight, outputs)
                          System/ (battery, Bluetooth, wired audio, privacy indicator, Focus, Keep Awake,
-                         timers, downloads, idle activity), Calendar/, Weather/
+                         timers, downloads, idle activity), Calendar/, Weather/,
+                         Builds/ (BuildProvider: running builds counting up; XcodeBuildWatcher)
   Platform/              Private API shims (dlopen + symbol checks): SkyLight space, private symbols
   ActivityAPI/           Unix-socket server, message types, Claude Code session mapping
 Helpers/NowPlaying/      libZenithNowPlaying.dylib + nowplaying.pl (loaded by /usr/bin/perl)
 Tools/
   cli/zenith             The `zenith` CLI (bundled in the app's Resources)
   cli/claude-code-hook.sh
+  gradle/                zenith-builds.gradle (init.d loader, Gradle ≥ 8.1) + zenith-flow.gradle (reports
+                         build start/end to the socket; configuration-cache safe)
   perf/                  perf_gate.sh, measure.sh, hitch analysis scripts
   release/               make_dmg.sh, dmg_background.swift, dmg_settings.py (dmgbuild)
   icon/make_icon.swift   Draws the app icon (style "glow" ships)

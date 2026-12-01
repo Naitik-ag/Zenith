@@ -63,6 +63,25 @@ final class ActivityAPITests: XCTestCase {
         XCTAssertNil(sink.live[id])
     }
 
+    func testClaudeSessionOpensItsHostApp() throws {
+        guard case .claude(let e) = try parse(##"{"op":"claude","app":"com.apple.Terminal","event":{"hook_event_name":"UserPromptSubmit","session_id":"s1","cwd":"/tmp/zen"}}"##)
+        else { return XCTFail() }
+        XCTAssertEqual(e.hostApp, "com.apple.Terminal")
+        let sink = RecordingSink()
+        let c = ClaudeSessions(sink: sink)
+        c.handle(e)
+        XCTAssertEqual(sink.live[ClaudeSessions.activityID("s1")]?.appBundleID, "com.apple.Terminal")
+        c.stop()
+
+        // Older hook scripts send no app, and junk is dropped: the Claude app is the fallback.
+        guard case .claude(let old) = try parse(##"{"op":"claude","app":"a b;rm","event":{"hook_event_name":"UserPromptSubmit","session_id":"s2"}}"##)
+        else { return XCTFail() }
+        XCTAssertNil(old.hostApp)
+        c.handle(old)
+        XCTAssertEqual(sink.live[ClaudeSessions.activityID("s2")]?.appBundleID, ClaudeSessions.desktopApp)
+        c.stop()
+    }
+
     func testElapsedLabels() {
         XCTAssertEqual(ClaudeSessions.elapsed(30), "<1m")
         XCTAssertEqual(ClaudeSessions.elapsed(59 * 60), "59m")

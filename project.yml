@@ -52,6 +52,10 @@ targets:
         buildPhase: resources
       - path: Tools/cli/claude-code-hook.sh
         buildPhase: resources
+      - path: Tools/gradle/zenith-builds.gradle
+        buildPhase: resources
+      - path: Tools/gradle/zenith-flow.gradle
+        buildPhase: resources
     dependencies:
       # Shipped (not linked): perl loads it from Contents/Resources.
       - target: ZenithNowPlaying

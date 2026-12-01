@@ -32,7 +32,7 @@ public final class ZenithPreferences {
     public var hideInMissionControl: Bool { didSet { save(hideInMissionControl, "hideInMissionControl") } }
     /// Step aside while a game is in front (its App Store category is Games).
     public var hideWhileGaming: Bool { didSet { save(hideWhileGaming, "hideWhileGaming") } }
-    /// The open island's surface: Black (default), Frosted, Glass or Blur.
+    /// The open island's surface: Black (default), Glass or Blur.
     public var islandMaterial: IslandMaterial { didSet { save(islandMaterial.rawValue, "islandMaterial") } }
     /// Battery, clock or date in the closed island while nothing is live.
     public var idleActivity: IdleActivity { didSet { save(idleActivity.rawValue, "idleActivity") } }
@@ -115,6 +115,10 @@ public final class ZenithPreferences {
     public var activityAPIEnabled: Bool { didSet { save(activityAPIEnabled, "activityAPIEnabled") } }
     /// A sound when a Claude Code turn finishes.
     public var claudeDoneSound: Bool { didSet { save(claudeDoneSound, "claudeDoneSound") } }
+    /// Xcode builds in the island (watches DerivedData; off until turned on).
+    public var xcodeBuildsEnabled: Bool { didSet { save(xcodeBuildsEnabled, "xcodeBuildsEnabled") } }
+    /// A sound when a Gradle or Xcode build finishes.
+    public var buildSound: Bool { didSet { save(buildSound, "buildSound") } }
     /// A soft sound on the hour.
     public var hourlyChime: Bool { didSet { save(hourlyChime, "hourlyChime") } }
     public var privacyIndicatorEnabled: Bool { didSet { save(privacyIndicatorEnabled, "privacyIndicatorEnabled") } }
@@ -138,7 +142,7 @@ public final class ZenithPreferences {
         peekSeconds = defaults.object(forKey: "peekSeconds") as? Double ?? 2.0
         showMenuBarIcon = Self.bool(defaults, "showMenuBarIcon", true)
         isPaused = Self.bool(defaults, "isPaused", false)
-        islandMaterial = IslandMaterial(rawValue: defaults.string(forKey: "islandMaterial") ?? "") ?? .black
+        islandMaterial = IslandMaterial(stored: defaults.string(forKey: "islandMaterial"))
         idleActivity = IdleActivity(rawValue: defaults.string(forKey: "idleActivity") ?? "") ?? .off
         hideInMissionControl = Self.bool(defaults, "hideInMissionControl", true)
         hideWhileGaming = Self.bool(defaults, "hideWhileGaming", true)
@@ -174,6 +178,8 @@ public final class ZenithPreferences {
                                     rounds: Self.int(defaults, "pomodoroRounds", c.rounds)).clamped
         activityAPIEnabled = Self.bool(defaults, "activityAPIEnabled", true)
         claudeDoneSound = Self.bool(defaults, "claudeDoneSound", false)
+        xcodeBuildsEnabled = Self.bool(defaults, "xcodeBuildsEnabled", false)
+        buildSound = Self.bool(defaults, "buildSound", false)
         focusEnabled = Self.bool(defaults, "focusEnabled", false)
         weatherEnabled = Self.bool(defaults, "weatherEnabled", false)
         weatherPlace = defaults.string(forKey: "weatherPlace") ?? ""
