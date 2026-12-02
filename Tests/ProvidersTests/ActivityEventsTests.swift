@@ -14,6 +14,7 @@ struct ActivityEventsTests {
 
     @Test func upsertCarriesAButtonTitle() throws {
         #expect(try upsert(#"{"op":"upsert","id":"focus","title":"Focus","action":"  Pause "}"#)?.actionTitle == "Pause")
+        #expect(try upsert(#"{"op":"upsert","id":"focus","title":"Focus"}"#)?.dismissible == true) // always removable
         #expect(try upsert(#"{"op":"show","id":"focus","title":"Focus","action":"   "}"#)?.actionTitle == nil)
         #expect(try upsert(#"{"op":"show","id":"focus","title":"Focus","action":42}"#)?.actionTitle == nil)
         let long = try upsert(#"{"op":"show","id":"x","title":"X","action":"A very long button title indeed"}"#)
@@ -21,6 +22,7 @@ struct ActivityEventsTests {
         guard case .peek(let p, _) = try ActivityMessage.parse(Data(#"{"op":"peek","id":"x","title":"X","action":"Go"}"#.utf8))
         else { Issue.record("not a peek"); return }
         #expect(p.actionTitle == nil) // a peek has no card to put a button on
+        #expect(!p.dismissible)
     }
 
     @Test func subscribeIsAnOp() throws {
@@ -35,6 +37,7 @@ struct ActivityEventsTests {
         #expect(o == ["event": "action", "id": "focus/1", "action": "Pause"])
         let bare = try JSONSerialization.jsonObject(with: ActivityEvent.action(id: "api.x", title: nil).line) as? [String: String]
         #expect(bare == ["event": "action", "id": "x"])
+        #expect(String(decoding: ActivityEvent.dismissed(id: "api.x").line, as: UTF8.self) == "{\"event\":\"dismissed\",\"id\":\"x\"}\n")
     }
 
     // MARK: - Over a real socket (a temporary one, never Zenith's own)
@@ -92,6 +95,28 @@ struct ActivityEventsTests {
         server.performAction("api.focus")
         #expect(await b.line() == #"{"event":"action","id":"focus"}"#)
         #expect(await a.line() == #"{"event":"action","id":"focus"}"#)
+    }
+
+    @Test func removingWithTheCrossEndsItAndTellsSubscribers() async throws {
+        let (server, sink, dir) = makeServer()
+        defer { server.stop(); try? FileManager.default.removeItem(at: dir) }
+        let c = try #require(TestClient(dir.appendingPathComponent("z.sock")))
+        c.write(#"{"op":"subscribe"}"#)
+        #expect(await c.line() == #"{"event":"subscribed"}"#)
+
+        server.handle(Data(#"{"op":"show","id":"focus","title":"Focus","action":"Pause","ttl":600}"#.utf8))
+        #expect(sink.live["api.focus"]?.dismissible == true)
+        server.dismiss("api.focus")
+        #expect(sink.live["api.focus"] == nil)
+        #expect(await c.line() == #"{"event":"dismissed","id":"focus"}"#)
+        server.performAction("api.focus") // its title went with it
+        #expect(await c.line() == #"{"event":"action","id":"focus"}"#)
+
+        // Built-in activities have no ×: nothing ends, nothing is sent.
+        sink.upsert(Activity(id: "timer", priority: .ambient, title: "Timer", symbol: "timer"))
+        server.dismiss("timer")
+        #expect(sink.live["timer"] != nil)
+        #expect(await c.line(within: .milliseconds(150)) == nil)
     }
 
     @Test func halfClosedStaysAndClosedLeaves() async throws {

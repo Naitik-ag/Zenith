@@ -13,7 +13,8 @@ import IslandCore
 ///     {"op":"subscribe"}
 ///
 /// Ids are namespaced ("api.build") so a script can't replace a built-in activity. `action` puts a button on the
-/// open card; pressing it sends an `ActivityEvent` to every client that subscribed (ADR 0016).
+/// open card; pressing it, or removing the activity with the card's ×, sends an `ActivityEvent` to every client that
+/// subscribed (ADR 0016).
 public enum ActivityMessage: Equatable, Sendable {
     case upsert(Activity, ttl: TimeInterval?)
     case peek(Activity, seconds: Double)
@@ -36,6 +37,7 @@ public enum ActivityMessage: Equatable, Sendable {
         case "upsert", "show":
             var a = try activity(o, defaultPriority: .ambient)
             a.actionTitle = string(o["action"], max: maxActionLength)
+            a.dismissible = true
             let ttl = (o["ttl"] as? NSNumber).map { min(maxTTL, max(1, $0.doubleValue)) }
             return .upsert(a, ttl: ttl)
         case "peek":

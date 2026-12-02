@@ -8,7 +8,7 @@ import os
 /// folder in Application Support and is itself 0600. Nothing listens on the network.
 ///
 /// A client that sends `subscribe` keeps its connection, and Zenith writes `ActivityEvent` lines back:
-/// a press on an API activity's card button reaches every subscriber (ADR 0016).
+/// a press on an API activity's card button, or its removal with the card's ×, reaches every subscriber (ADR 0016).
 ///
 /// Cost: one listening socket; a dispatch source wakes only when something connects. A subscriber
 /// adds a read source that wakes only when that client writes, and nothing while it's quiet.
@@ -198,6 +198,13 @@ public final class ActivityServer {
         }
         let event = ActivityEvent.action(id: activityID, title: actionTitles[activityID])
         for s in subscribers { send(event, to: s) }
+    }
+
+    /// The open card's ×: the activity ends here, and subscribers are told so a client that keeps updating it can stop.
+    public func dismiss(_ activityID: String) {
+        guard activityID.hasPrefix(ActivityMessage.idPrefix) else { return }
+        apply(.success(.end(id: activityID)))
+        for s in subscribers { send(.dismissed(id: activityID), to: s) }
     }
 
     private func subscribe(_ fd: Int32, buffered: Data) {

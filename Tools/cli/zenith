@@ -2,11 +2,11 @@
 # zenith: put your own live activities in the island (Zenith's Activity API, ADRs 0013 and 0016).
 #
 #   zenith show build "Building" --subtitle Zenith --trailing 42% --progress 0.42 --symbol hammer --tint "#FF9F0A" --ttl 600
-#   zenith show focus "Focus" --trailing 24:10 --action Pause     (a button on the open card)
+#   zenith show focus "Focus" --trailing 24:10 --action Pause --ttl 600     (a button on the open card)
 #   zenith peek deploy "Deployed" --trailing Done
 #   zenith end build
-#   zenith watch    (prints events until Zenith stops, one JSON object per line:
-#                    {"event":"action","id":"focus","action":"Pause"} when that button is pressed)
+#   zenith watch    (prints events until Zenith stops, one JSON object per line: {"event":"action","id":"focus",
+#                    "action":"Pause"} when that button is pressed, {"event":"dismissed","id":"focus"} when it's removed)
 #   zenith send '{"op":"upsert","id":"x","title":"Raw JSON"}'
 #
 # Needs Zenith running with Settings › Activity API turned on. Messages go over a Unix socket

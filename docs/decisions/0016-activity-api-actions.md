@@ -1,4 +1,4 @@
-# ADR 0016 · Buttons on API activities, and events back to the client
+# ADR 0016 · Buttons on API activities, a × to remove them, and events back to the client
 
 Status: proposed (2026-12-02).
 
@@ -6,11 +6,17 @@ Status: proposed (2026-12-02).
 
 Built-in activities already have a button on their open card (a timer's Stop, Keep Awake's Turn Off). API activities couldn't have one: the API was one-way, and Zenith hangs up as soon as a line ends. A script that shows a running clock can't be paused from the island, and PLAN §6.6 lists actions for the API, including an Approve/Deny question that returns the choice.
 
+The person also had no way to remove an API activity. One shown without a TTL, by a script that then died or forgot to end it, stayed until Zenith quit. Swiping up hides the front activity only until it updates, so it doesn't help with one that keeps updating, and isn't discoverable.
+
 ## Decision
 
 ### The button
 
 `upsert`/`show` take an optional `action`: the button's title, trimmed and capped at 16 characters (`ActivityMessage.maxActionLength`). It maps to the existing `Activity.actionTitle`, so the card draws it exactly as it draws built-in buttons, with the same VoiceOver label. One button per activity, as the card has room for one; a client that wants Pause and Resume changes the title. A peek has no card, so it ignores `action`.
+
+### The ×
+
+Every activity a client shows with `upsert`/`show` is dismissible (`Activity.dismissible`, set when the message is parsed): the person can always remove what a script put there, so there's no field to opt out. While the pointer is on the open card, a × shows on the glyph's corner. It's the file tray's ×, now one `RemoveButton` for both. VoiceOver users get a "Remove" action on the card instead, as they can't hover. Pressing it ends the activity, exactly like an `end` message, and sends `dismissed` to subscribers. Built-in activities, Claude Code sessions and builds have no ×: Zenith runs their lifecycle and they keep their own controls.
 
 ### Events: a subscribed connection
 
@@ -18,14 +24,17 @@ A client sends `{"op":"subscribe"}` and keeps the connection. Zenith answers `{"
 
 ```
 {"event":"action","id":"focus","action":"Pause"}
+{"event":"dismissed","id":"focus"}
 ```
 
+- **`dismissed`** means the person removed it. A client that keeps updating the activity should stop, or its next update brings it back. When to show it again is up to the client.
 - **Ids are the client's own**, without the `api.` prefix. `action` is the title the button had when it was pressed, so a client can act on what the person saw (pause on "Pause") rather than toggle blindly. An activity that ended has no title, and the field is left out.
 - **Every subscriber gets every event.** Ids are the client's namespace already; a filter can come later as an optional field without changing this.
 - **A subscribed connection also takes messages**, so a long-lived client can upsert and listen on one socket.
 - **Feature detection:** an older Zenith answers `subscribe` by closing the connection (unknown op). A client that sees `subscribed` knows events work.
-- **Extensible:** clients ignore events and fields they don't know, so later events (a card tap, an activity ending) don't break them.
+- **Extensible:** clients ignore events and fields they don't know, so later events (a card tap, say) don't break them.
 - **CLI:** `zenith show … --action Pause`, and `zenith watch` prints events until Zenith closes the connection.
+- **Not sent:** an activity ending through `end` (the client did it) or its TTL (the client chose it).
 
 Other transports were rejected:
 - **A command to run on press:** Zenith would run whatever a socket client named.

@@ -376,6 +376,11 @@ final class PulseController {
         if activityID.hasPrefix(ActivityMessage.idPrefix) { api.performAction(activityID) }
     }
 
+    /// An activity card's ×. Only Activity API activities have one; the server ends it and tells subscribers.
+    func dismissActivity(_ activityID: String) {
+        if activityID.hasPrefix(ActivityMessage.idPrefix) { api.dismiss(activityID) }
+    }
+
     /// Debug/screenshot aid (`-ZenithKeepAwake <minutes>`, 0 = until turned off).
     func startKeepAwake(minutes: Int) { keepAwake.start(for: minutes > 0 ? .seconds(minutes * 60) : nil) }
 
