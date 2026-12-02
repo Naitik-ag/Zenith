@@ -372,6 +372,8 @@ final class PulseController {
     func performAction(for activityID: String) {
         if activityID == KeepAwakeProvider.activityID { keepAwake.stop() }
         timers.performAction(activityID)
+        // API activities tell the clients that subscribed. Only `api.` ids touch `api`, so a timer's Stop never creates it.
+        if activityID.hasPrefix(ActivityMessage.idPrefix) { api.performAction(activityID) }
     }
 
     /// Debug/screenshot aid (`-ZenithKeepAwake <minutes>`, 0 = until turned off).

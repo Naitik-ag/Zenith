@@ -86,6 +86,11 @@ Updating, uninstalling and troubleshooting are in **[INSTALL.md](INSTALL.md)**.
   zenith show build "Building" --trailing 42% --progress 0.42 --symbol hammer
   zenith end build
   ```
+  An activity can have a button on its open card. `zenith watch` prints a line when it's pressed, so a script can act on it:
+  ```sh
+  zenith show focus "Focus" --trailing 24:10 --action Pause
+  zenith watch   # {"event":"action","id":"focus","action":"Pause"}
+  ```
 - **Claude Code:** one click in Settings › Integrations installs hooks that show each session in the island: working (with time elapsed and what it's doing), **Needs you** when it asks for permission, and **Done** when it finishes. Click a session to jump to the app it runs in.
 - **Builds:** Gradle builds (Android Studio and the command line) and Xcode builds show in the island while they run, counting up, then **Done** or **Failed**. Xcode needs no setup; Gradle is one click in Settings › Integrations.
 
